@@ -2,7 +2,8 @@
  * The ERC-4626 + ERC-20 fragment this client still reads, and nothing else — no admin, allocator or
  * operator entry points. Two users: `src/earn/request.ts` decodes each step the Tempora API prepares
  * (approve, deposit, withdraw, redeem) to describe it, and its `function` and `args`, from its own calldata; and
- * `scripts/registry-check.ts` reads a registry row's `name`, `symbol`, `decimals` and `asset` on chain.
+ * `scripts/registry-check.ts` reads a registry row's `name`, `symbol`, `decimals` and `asset` on chain, and its asset
+ * token's `decimals`.
  */
 export const erc4626Abi = [
   { type: "function", name: "name", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] },

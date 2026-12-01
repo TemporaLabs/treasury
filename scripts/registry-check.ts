@@ -8,7 +8,8 @@
  * a different chain, is NOT CHECKED — it is never compared against another chain's state.
  *
  * The chain is the only source a row is checked against. A row is a claim about a contract at an
- * address; `symbol()`, `name()`, `decimals()` and `asset()` are what the contract says about itself, and a
+ * address; `symbol()`, `name()`, `decimals()` and `asset()` are what the contract says about itself, and the asset
+ * token's own `decimals()` is what every amount is scaled by. A
  * disagreement means the row is wrong — never the chain. There is no upstream repository, deploy
  * record or operator this script consults: the client knows an address and an RPC, nothing else.
  *
@@ -164,6 +165,15 @@ for (const v of reg.vaults) {
   } catch (e) {
     if (isRevert(e)) fail(`${v.symbol}: name() reverted`);
     else cannotCheck(`${v.symbol}: name()`, why(e));
+  }
+  // Every amount is parsed and printed through `asset.decimals`: a wrong one is wrong by a power of ten.
+  try {
+    const dec = await client.readContract({ address: v.asset.address, abi: erc4626Abi, functionName: "decimals" });
+    if (dec !== v.asset.decimals) fail(`${v.symbol}: asset.decimals ${v.asset.decimals} != the asset token's decimals() ${dec}`);
+    else ok(`${v.symbol}: the asset token's decimals() = ${dec}`);
+  } catch (e) {
+    if (isRevert(e)) fail(`${v.symbol}: the asset token's decimals() reverted at ${v.asset.address}`);
+    else cannotCheck(`${v.symbol}: the asset token's decimals()`, why(e));
   }
   if (v.chassis === "enzyme") {
     ok(`${v.symbol}: enzyme — asset() expected to revert, skipped`);
