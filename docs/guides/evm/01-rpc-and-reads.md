@@ -2,7 +2,8 @@
 
 `src/client.ts` describes the chains `earn` has vaults on, and the only kind of viem client it constructs is
 a read-only (public) one. There is no wallet client anywhere in the package. On those chains it is used
-for `connect wallet`'s check of a smart-contract wallet's sign-in (ERC-1271 / ERC-6492, on Base) and by
+for `connect wallet`'s check of a signature that fails offline (ERC-1271 / ERC-6492, on Base; the API's sign-in
+refuses smart-contract wallets) and by
 `scripts/registry-check.ts`; the earn and connect commands read those chains through the Tempora API instead.
 
 BNB Chain is not one of them. Its facts are in `src/invest/chain.ts`, and `readIdleUsdt` (`src/invest/withdraw.ts`)

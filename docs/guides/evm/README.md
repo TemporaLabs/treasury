@@ -7,7 +7,8 @@
 > ([`../invest/`](../invest/01-steps-and-checks.md#idle-usdt-before-the-first-rebalance)).
 
 `src/client.ts` describes the chains `earn` has vaults on and builds a read-only viem client. Two things use it: `connect
-wallet`, to check a smart-contract wallet's sign-in on Base, and `scripts/registry-check.ts`, which reconciles the
+wallet`, to check on Base a signature that fails offline (the API's sign-in refuses smart-contract wallets), and
+`scripts/registry-check.ts`, which reconciles the
 registry's rows against each chain. The RPC variables are in [`../../configuration.md`](../../configuration.md).
 
 | guide | read it when |

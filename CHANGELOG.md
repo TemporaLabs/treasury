@@ -19,6 +19,8 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   unchanged.
 - CI: the types job no longer persists checkout credentials.
 - Documentation: the architecture guides' history line notes the move to `docs/architecture/` in v0.2.0.
+- Documentation: smart-contract wallets are not supported. The Tempora API's sign-in now accepts only a signature
+  made with the account's own key. `connect wallet`'s local check is unchanged.
 
 ## [v0.2.0] - 2026-11-23
 
