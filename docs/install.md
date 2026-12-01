@@ -65,7 +65,7 @@ own. For the vault on Solana, set an RPC before you rely on it:
 
 ```bash
 export TREASURY_RPC_SOLANA=https://...        # a keyed Solana RPC, if you will use the vault on Solana
-export TREASURY_RPC_BASE=https://...          # optional: only `connect wallet` reads it, to check a smart-contract wallet's sign-in
+export TREASURY_RPC_BASE=https://...          # optional: read only by `connect wallet`'s local signature check (see Connecting a wallet)
 ```
 
 Unset, Solana falls back to its public RPC, which rate-limits after a handful of calls. A `… over rate limit` error
@@ -118,10 +118,17 @@ Connect button, then Privy's window. Its first screen lists the browser wallets 
 entries in all: with three or more wallets installed, Google moves under "More options", and with
 four or more, email does too. Apple, X and Coinbase Wallet are under "More options"; that Coinbase
 Wallet entry (the Coinbase SDK, for its mobile app or a smart wallet) is untested in this release
-([#88](https://github.com/TemporaLabs/treasury/issues/88)). It is separate from the Coinbase Wallet
+([#88](https://github.com/TemporaLabs/treasury/issues/88)), and a smart wallet is not supported (below). It is separate from the Coinbase Wallet
 browser extension, which, like any installed wallet, is listed on the first screen. Signing in costs
 nothing. After that, `treasury connect deposit` and `treasury connect withdraw` first return an
 acknowledgement for the operator to answer, and on their yes open a confirm page for each deposit or withdrawal, or one page for a whole plan. See [`tools.md`](tools.md#the-connect-commands--treasury-connect-command).
+**On the EVM chains, use an ordinary wallet; smart-contract wallets are not supported.** The Tempora API's sign-in
+accepts only a signature made with the account's own key (an externally owned account, including one with an EIP-7702
+delegation). It refuses a smart-contract wallet's signature (ERC-1271 or ERC-6492: a Safe or a Coinbase Smart Wallet,
+for example) with `signed_by_other_wallet`. `connect wallet` can still accept such a wallet, because it checks the
+signature itself, but whatever then needs the API sign-in fails: quotes, positions, and deposits and withdrawals,
+including `invest`'s.
+
 `treasury connect wallet --chain solana` connects a Solana wallet instead (Phantom, Solflare, Backpack, or a
 Privy wallet from an email or social login), for the vault on Solana; the two connections are kept apart.
 
