@@ -52350,7 +52350,8 @@ function failure2(what, r) {
   const e4 = r.error;
   const retry = r.retryAfter !== void 0 ? ` Try again in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
-  return new Error(`${what}: ${e4.code}: ${e4.message}${retry}${trace}`);
+  const status = e4.code === "unreadable_answer" && r.status > 0 ? ` (HTTP ${r.status})` : "";
+  return new Error(`${what}: ${e4.code}: ${e4.message}${status}${retry}${trace}`);
 }
 var notConnected = () => new Error("no wallet is connected \u2014 run `treasury connect wallet` first, and let the operator sign in");
 async function asOwner(ownerInput, signMessage, call3, deps = {}) {
