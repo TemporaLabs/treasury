@@ -106,7 +106,7 @@ describe("sign-in: the wallet signs the process's own message, whose nonce is th
     expect(r.result.ok).toBe(true);
     expect(checked!.message).toBe(ch.message);
     expect(readSession()).toMatchObject({ account: ACCOUNT, walletType: "embedded" });
-    expect(statSync(join(home, "connect-session.json")).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(join(home, "connect-session.json")).mode & 0o777).toBe(0o600); // Windows has no POSIX file modes
   });
 
   it("a wrong signature is refused and leaves the page open; a rejection ends the flow and writes nothing", async () => {
@@ -290,7 +290,7 @@ describe("the session file", () => {
     writeFileSync(join(home, "connect-session.json"), "{}", { mode: 0o644 });
     chmodSync(join(home, "connect-session.json"), 0o644);
     writeSession({ account: ACCOUNT, walletType: "external", connectedAtIso: "" });
-    expect(statSync(join(home, "connect-session.json")).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(join(home, "connect-session.json")).mode & 0o777).toBe(0o600); // Windows has no POSIX file modes
   });
 });
 
