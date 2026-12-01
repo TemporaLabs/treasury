@@ -325,6 +325,12 @@ node "${CLAUDE_PLUGIN_ROOT}/dist/treasury.mjs" connect deposit --vault <vault> -
    minutes, already used, or the amount, vault, chain, receiver or terms changed) means go back to step 2 for a new
    acknowledgement, never retry the code.
 4. Read `status` first. `completed`: every step landed. `stopped`: it ended early; read `reason` and the last transaction's `detail`.
+   **A deposit that stopped after only its approve was sent** can hold back the next deposit into that vault
+   (`gate_failed`, an earlier request has not settled). Read the request (`earn request --request_id <id>`) until the
+   approve reads `landed`. To clear it, with the operator's yes, cancel it (`earn request --request_id <id> --cancel`),
+   or read it again after its `expiresAt`: then run `earn status` for the vault, and start a new deposit only once that
+   gate passes. The approval already given stays on chain. If the gate still fails, tell the operator, with the request
+   id. Once the deposit itself was sent, the request stays open until it settles: do not cancel it to retry.
    `not_reported`: no transaction came back, which is not proof none was sent — a wallet error after the send was
    asked for is "not confirmed sent" — so read the request (`earn_request`, by the `requestId` the result names) and
    `earn balance` before any retry. Report every `hash` and its `verified`, as the API read the chain. `extra_transfer`
