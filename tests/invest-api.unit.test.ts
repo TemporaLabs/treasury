@@ -10,7 +10,7 @@ import type { Client } from "@temporalabs/client";
 import { apiHost, apiUrl, asOwner, tokenKeyFor } from "../src/invest/api.js";
 import { buildInvestCommands } from "../src/invest/commands.js";
 import { run } from "../src/cli.js";
-import { readOwnerToken } from "../src/connect/owner-tokens.js";
+import { clearOwnerTokens, readOwnerToken, readSignInWait, writeSignInWait } from "../src/connect/owner-tokens.js";
 
 const OWNER = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
 const NOW = Date.parse("2026-11-14T00:00:00.000Z");
@@ -128,6 +128,75 @@ describe("an owner call", () => {
     expect(signed).toEqual([]);
     expect(calls.verifies).toEqual([]);
     expect(readOwnerToken(tokenKeyFor(OWNER), NOW)).toBeUndefined();
+  });
+});
+
+describe("a sign-in the API refuses as rate limited", () => {
+  const signer = async () => "0xsig";
+  const positions = (c: Client, t: string) => c.positions({}, { ownerToken: t });
+  const limited = (status: number, code: string, retryAfter?: number) => {
+    const s = stub();
+    let asked = 0;
+    (s.client as unknown as Record<string, unknown>)["sign_in_challenge"] = async () => {
+      asked += 1;
+      return { ok: false, status, error: { code, message: "Too many calls.", outcome: "failed" }, ...(retryAfter !== undefined && { retryAfter }) };
+    };
+    return { client: s.client, asked: () => asked };
+  };
+
+  it.each([
+    ["the API's rate_limited", 429, "rate_limited"],
+    ["a bare 429", 429, "unreadable_answer"],
+  ])("is not sent again until its retryAfter has passed (%s)", async (_n, status, code) => {
+    const first = limited(status, code, 60);
+    expect(await asOwner(OWNER, signer, positions, { client: first.client, now: () => NOW })).toMatchObject({ ok: false, error: { code }, retryAfter: 60 });
+
+    // The next command, 20 s later, calls nothing and says how long is left.
+    const second = stub();
+    const r = await asOwner(OWNER, signer, positions, { client: second.client, now: () => NOW + 20_000 });
+    expect(r).toMatchObject({ ok: false, error: { code: "rate_limited", outcome: "failed" }, retryAfter: 40 });
+    expect(second.calls.challenges).toBe(0);
+
+    // Once it has passed, the sign-in goes out.
+    expect((await asOwner(OWNER, signer, positions, { client: second.client, now: () => NOW + 60_000 })).ok).toBe(true);
+    expect(second.calls.challenges).toBe(1);
+  });
+
+  it("holds every owner on that host, since the limit is not one wallet's, and no other host", async () => {
+    await asOwner(OWNER, signer, positions, { client: limited(429, "rate_limited", 60).client, now: () => NOW });
+    const other = getAddress("0x0000000000000000000000000000000000000001");
+    const same = stub({ message: message({ owner: other }) });
+    expect(await asOwner(other, signer, positions, { client: same.client, now: () => NOW })).toMatchObject({ ok: false, error: { code: "rate_limited" } });
+    expect(same.calls.challenges).toBe(0);
+    process.env["TREASURY_API_URL"] = "https://api.other.example";
+    const elsewhere = stub({ message: message({ host: "api.other.example" }) });
+    expect((await asOwner(OWNER, signer, positions, { client: elsewhere.client, now: () => NOW })).ok).toBe(true);
+  });
+
+  it("still lets a kept token be used while the wait runs", async () => {
+    const good = stub();
+    await asOwner(OWNER, signer, positions, { client: good.client, now: () => NOW });
+    writeSignInWait(HOST, 60, NOW);
+    expect((await asOwner(OWNER, signer, positions, { client: good.client, now: () => NOW })).ok).toBe(true);
+    expect(good.calls.challenges).toBe(1);
+    expect(readSignInWait(HOST, NOW)).toBe(60);
+  });
+
+  it.each([
+    ["no retryAfter", 429, "rate_limited", undefined],
+    ["another refusal that carries one", 503, "upstream_unavailable", 60],
+  ])("keeps no wait for %s", async (_n, status, code, retryAfter) => {
+    await asOwner(OWNER, signer, positions, { client: limited(status, code, retryAfter).client, now: () => NOW });
+    expect(readSignInWait(HOST, NOW)).toBeUndefined();
+  });
+
+  it("keeps the wait through a disconnect, which forgets every token", async () => {
+    await asOwner(OWNER, signer, positions, { client: stub().client, now: () => NOW });
+    writeSignInWait(HOST, 60, NOW);
+    expect(clearOwnerTokens(NOW)).toBe(true);
+    expect(readOwnerToken(tokenKeyFor(OWNER), NOW)).toBeUndefined();
+    expect(readSignInWait(HOST, NOW)).toBe(60);
+    expect(clearOwnerTokens(NOW)).toBe(false);
   });
 });
 

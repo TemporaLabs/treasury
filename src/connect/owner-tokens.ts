@@ -10,6 +10,9 @@
  * Two commands writing at once each read the file and write it back whole, so the later write can drop the
  * earlier one's token. That costs one more sign-in, never a wrong token.
  *
+ * The same file keeps, for each API host, the time until which that host refused to take another sign-in (a rate limit),
+ * so that a later command does not sign in again before it has passed. That is a time, not a credential.
+ *
  * Each token is kept under everything it is bound to: the API host it was issued by, the client it was issued
  * to, the owner, and the doors it is good on. A token is only ever read back under the same key, so a token for
  * one owner, host or door is never sent for another.
@@ -43,7 +46,13 @@ export const ownerTokensPath = () => join(connectDir(), "owner-tokens.json");
 
 const keyOf = (k: TokenKey) => [k.host.toLowerCase(), k.clientId, k.owner.toLowerCase(), k.audience].join("|");
 
-function readAll(): Record<string, StoredToken> {
+/** The longest wait kept: the client reads no longer `retryAfter`, so a later time in the file is not one it wrote. */
+const MAX_THROTTLE_MS = 86_400_000;
+
+// A token's key has four parts, so this two-part one never names a token.
+const throttleKeyOf = (host: string) => `sign-in-throttle|${host.toLowerCase()}`;
+
+function readFile(): Record<string, unknown> {
   let raw: string;
   try {
     raw = readFileSync(ownerTokensPath(), "utf8");
@@ -52,22 +61,37 @@ function readAll(): Record<string, StoredToken> {
   }
   try {
     const v = JSON.parse(raw) as unknown;
-    if (v === null || typeof v !== "object" || Array.isArray(v)) return {};
-    const out: Record<string, StoredToken> = {};
-    for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
-      const t = e as Partial<StoredToken> | null;
-      if (t && typeof t.token === "string" && t.token.length > 0 && typeof t.expiresAtIso === "string" && Number.isFinite(Date.parse(t.expiresAtIso))) {
-        out[k] = { token: t.token, expiresAtIso: t.expiresAtIso };
-      }
-    }
-    return out;
+    return v === null || typeof v !== "object" || Array.isArray(v) ? {} : (v as Record<string, unknown>);
   } catch {
     // A file that does not parse holds no token, never a guessed one.
     return {};
   }
 }
 
-function writeAll(all: Record<string, StoredToken>): void {
+function readAll(): Record<string, StoredToken> {
+  const out: Record<string, StoredToken> = {};
+  for (const [k, e] of Object.entries(readFile())) {
+    const t = e as Partial<StoredToken> | null;
+    if (t && typeof t.token === "string" && t.token.length > 0 && typeof t.expiresAtIso === "string" && Number.isFinite(Date.parse(t.expiresAtIso))) {
+      out[k] = { token: t.token, expiresAtIso: t.expiresAtIso };
+    }
+  }
+  return out;
+}
+
+/** The sign-in waits still running at `now`, each under its own key. */
+function readThrottles(now: number): Record<string, { throttledUntilIso: string }> {
+  const out: Record<string, { throttledUntilIso: string }> = {};
+  for (const [k, e] of Object.entries(readFile())) {
+    const t = e as { throttledUntilIso?: unknown } | null;
+    if (!k.startsWith("sign-in-throttle|") || !t || typeof t.throttledUntilIso !== "string") continue;
+    const left = Date.parse(t.throttledUntilIso) - now;
+    if (left > 0 && left <= MAX_THROTTLE_MS) out[k] = { throttledUntilIso: t.throttledUntilIso };
+  }
+  return out;
+}
+
+function writeAll(all: Record<string, StoredToken | { throttledUntilIso: string }>): void {
   mkdirSync(connectDir(), { recursive: true, mode: 0o700 });
   const path = ownerTokensPath();
   // Written aside and renamed into place, so a reader never sees half a file.
@@ -95,23 +119,44 @@ export function writeOwnerToken(key: TokenKey, t: StoredToken, now: number = Dat
   const all = readAll();
   for (const [k, e] of Object.entries(all)) if (Date.parse(e.expiresAtIso) <= now) delete all[k];
   all[keyOf(key)] = { token: t.token, expiresAtIso: t.expiresAtIso };
-  writeAll(all);
+  writeAll({ ...readThrottles(now), ...all });
 }
 
 /** Forgets the token for this key: the API refused it, or the owner signed out. */
-export function clearOwnerToken(key: TokenKey): void {
+export function clearOwnerToken(key: TokenKey, now: number = Date.now()): void {
   const all = readAll();
   if (!(keyOf(key) in all)) return;
   delete all[keyOf(key)];
-  writeAll(all);
+  writeAll({ ...readThrottles(now), ...all });
+}
+
+/** The whole seconds left before this host takes another sign-in, or `undefined` when none is being waited out. */
+export function readSignInWait(host: string, now: number = Date.now()): number | undefined {
+  const t = readThrottles(now)[throttleKeyOf(host)];
+  return t ? Math.ceil((Date.parse(t.throttledUntilIso) - now) / 1000) : undefined;
+}
+
+/** Keeps that this host takes no sign-in for `seconds` from `now`. A longer wait already kept stays. */
+export function writeSignInWait(host: string, seconds: number, now: number = Date.now()): void {
+  const throttles = readThrottles(now);
+  const until = now + Math.min(seconds * 1000, MAX_THROTTLE_MS);
+  const kept = throttles[throttleKeyOf(host)];
+  if (kept && Date.parse(kept.throttledUntilIso) >= until) return;
+  throttles[throttleKeyOf(host)] = { throttledUntilIso: new Date(until).toISOString() };
+  writeAll({ ...readAll(), ...throttles });
 }
 
 /**
- * Forgets every token, and says whether there was any file to forget. `connect disconnect` calls it, and so does
+ * Forgets every token, and says whether there was any file to forget. A sign-in wait still running is kept: it is the
+ * API's limit on this machine, which disconnecting does not lift. `connect disconnect` calls it, and so does
  * `connect wallet` when it connects a different account.
  */
-export function clearOwnerTokens(): boolean {
-  const had = existsSync(ownerTokensPath());
+export function clearOwnerTokens(now: number = Date.now()): boolean {
+  const throttles = readThrottles(now);
+  const waiting = Object.keys(throttles).length > 0;
+  // A file holding only a wait held no token.
+  const had = existsSync(ownerTokensPath()) && (!waiting || Object.keys(readAll()).length > 0);
   rmSync(ownerTokensPath(), { force: true });
+  if (waiting) writeAll(throttles);
   return had;
 }
