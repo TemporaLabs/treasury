@@ -14,6 +14,7 @@ import { associatedTokenAccount } from "../src/solana/kvault.js";
 import { writeOwnerToken } from "../src/connect/owner-tokens.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { EXTRA_TO, keptTokenWallet, noHttp, standInApi, type StandIn } from "./fixtures/api.js";
+import { freePort } from "./fixtures/ports.js";
 
 /**
  * `connect plan` (#155): one acknowledgement for several deposits and withdrawals, then each leg run in order
@@ -26,15 +27,6 @@ const SOL_ACCOUNT = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
 const vault = defaultVault();
 const other = listVaults().find((v) => v.chainId !== vault.chainId && v.depositOpen.open)!;
 const sol = listSolanaVaults()[0]!;
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const p = (s.address() as { port: number }).port;
-      s.close(() => resolve(p));
-    });
-  });
 
 let home: string;
 let clock: Date;

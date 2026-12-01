@@ -151,10 +151,11 @@ const BUILTINS_ALLOWED_PER_FILE: Record<string, string[]> = {
   "tests/connect.unit.test.ts": ["os", "net"], //           a temporary session directory; a free local port per test
   "tests/third-party-notices.unit.test.ts": ["os"], //      a temporary package directory per test
   "tests/connect-plan.unit.test.ts": ["os", "net"], //      the same, for `connect plan`
-  "tests/connect-api.unit.test.ts": ["os", "net"], //       the same, for a vault request through the Tempora API
+  "tests/connect-api.unit.test.ts": ["os"], //              the same, for a vault request through the Tempora API
   "tests/owner-tokens.unit.test.ts": ["os"], //             a temporary directory for the owner-token file
   "tests/invest-api.unit.test.ts": ["os"], //               the same, for the invest sign-in
-  "tests/invest-page.unit.test.ts": ["os", "net"], //       a temporary session directory; a free local port per test
+  "tests/invest-page.unit.test.ts": ["os"], //              a temporary session directory per test
+  "tests/fixtures/ports.ts": ["net"], //                    a free local port per test, held to be free on both loopback addresses
   "tests/invest-flow.unit.test.ts": ["os"], //               a temporary session directory per test
   "tests/earn-api.unit.test.ts": ["os"], //                  a temporary session directory per test
   "tests/setup/offline.ts": ["os"], //                       an empty connect directory for every test
