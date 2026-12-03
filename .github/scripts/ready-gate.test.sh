@@ -5,8 +5,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 gate="$here/ready-gate.sh"
 
 ok='{"result":"success","outputs":{}}'
-all() { # check types cli-exit attest results
-  printf '{"check":{"result":"%s","outputs":{"packages":"yes"}},"types":{"result":"%s"},"cli-exit":{"result":"%s"},"attest":{"result":"%s"}}' "$1" "$2" "$3" "$4"
+all() { # check types cli-exit attest results (quick passed)
+  printf '{"quick":{"result":"success"},"check":{"result":"%s","outputs":{"packages":"yes"}},"types":{"result":"%s"},"cli-exit":{"result":"%s"},"attest":{"result":"%s"}}' "$1" "$2" "$3" "$4"
 }
 
 pass=0 fail=0
@@ -28,9 +28,11 @@ expect "check skipped (a job switched off) fails"      1 false yes "$(all skippe
 expect "types skipped fails"                           1 false yes "$(all success skipped success success)"
 expect "cli-exit cancelled fails"                      1 false yes "$(all success success cancelled success)"
 expect "attest skipped while the package is present"   1 false yes "$(all success success success skipped)"
-expect "attest skipped, no package in the tree"        0 false no  '{"check":{"result":"success"},"types":{"result":"success"},"cli-exit":{"result":"success"},"attest":{"result":"skipped"}}'
-expect "attest skipped, no package, but check failed"  1 false no  '{"check":{"result":"failure"},"types":{"result":"success"},"cli-exit":{"result":"success"},"attest":{"result":"skipped"}}'
-expect "a heavy job dropped from needs"                1 false yes "{\"check\":$ok,\"types\":$ok,\"attest\":$ok}"
+expect "attest skipped, no package in the tree"        0 false no  '{"quick":{"result":"success"},"check":{"result":"success"},"types":{"result":"success"},"cli-exit":{"result":"success"},"attest":{"result":"skipped"}}'
+expect "attest skipped, no package, but check failed"  1 false no  '{"quick":{"result":"success"},"check":{"result":"failure"},"types":{"result":"success"},"cli-exit":{"result":"success"},"attest":{"result":"skipped"}}'
+expect "a heavy job dropped from needs"                1 false yes "{\"quick\":$ok,\"check\":$ok,\"types\":$ok,\"attest\":$ok}"
+expect "quick failed"                                  1 false yes "{\"quick\":{\"result\":\"failure\"},\"check\":$ok,\"types\":$ok,\"cli-exit\":$ok,\"attest\":$ok}"
+expect "quick dropped from needs"                      1 false yes "{\"check\":$ok,\"types\":$ok,\"cli-exit\":$ok,\"attest\":$ok}"
 expect "needs empty"                                   1 false yes '{}'
 expect "needs not JSON"                                1 false yes 'nope'
 expect "needs missing"                                 1 false yes ''

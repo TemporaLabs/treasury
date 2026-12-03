@@ -99,7 +99,7 @@ jobs:
           fi
       - name: the version-pin gate can still go red (24 offline cases)
         run: bash .github/scripts/version-pins.test.sh
-      - name: the ready gate can still go red (19 offline cases)
+      - name: the ready gate can still go red (21 offline cases)
         run: bash .github/scripts/ready-gate.test.sh
 
   # ── Heavy jobs: they skip on a draft (at job level, so `ready-gate` sees them as skipped) and run
@@ -552,12 +552,12 @@ jobs:
   # ── The ready gate: the one required check. ────────────────────────────────────────────────────
   # GitHub counts a skipped check as passing, so the heavy jobs above cannot be the required checks:
   # on a draft they skip. This job runs every time. On a draft it passes at once; otherwise it fails
-  # unless every heavy job ran and passed (.github/scripts/ready-gate.sh, proven by its offline
+  # unless `quick` and every heavy job ran and passed (.github/scripts/ready-gate.sh, proven by its offline
   # cases in `quick`). On a pull request it runs the script as it is on the BASE commit, so a pull
   # request cannot loosen the gate that judges it; only when the base has no gate yet (the pull
   # request that adds it) does it run the head's copy, and says so.
   ready-gate:
-    needs: [check, types, cli-exit, attest]
+    needs: [quick, check, types, cli-exit, attest]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -582,7 +582,7 @@ jobs:
           else
             echo "::error::.github/scripts/ready-gate.sh is missing"; exit 1
           fi
-      - name: every heavy job ran and passed (passes at once on a draft)
+      - name: the quick checks and every heavy job ran and passed (passes at once on a draft)
         env:
           DRAFT: ${{ github.event.pull_request.draft }}
           NEEDS: ${{ toJSON(needs) }}

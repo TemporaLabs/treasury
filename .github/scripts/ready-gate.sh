@@ -4,10 +4,11 @@
 # A draft pull request runs only the quick checks; the heavy jobs in ci.yml skip on a draft at job
 # level and run when the pull request is marked ready for review and on every push after that.
 # GitHub counts a skipped check as passing, so the heavy jobs cannot be the required checks
-# themselves. This gate is: on a draft it passes at once; everywhere else it fails unless every
-# heavy job ran and concluded `success`. `skipped` is a failure here, and so is a heavy job missing
-# from the gate's `needs:` list, so neither removing a job from the list nor switching it off with
-# an `if:` gets past it.
+# themselves. This gate is: on a draft it passes at once; everywhere else it fails unless the quick
+# checks and every heavy job ran and concluded `success`. `skipped` is a failure here, and so is a
+# required job missing from the gate's `needs:` list, so neither removing a job from the list nor
+# switching it off with an `if:` gets past it. The gate's own job definition lives in ci.yml, which
+# a pull request can change, so a change there is for its reviewers to read.
 #
 # The one exception is `attest`: it runs only where the tree carries the package, so it may be
 # skipped when `check` reported that it does not.
@@ -22,17 +23,19 @@
 # Exit 0 = pass, 1 = fail; the reason is printed either way.
 set -euo pipefail
 
-HEAVY="check types cli-exit attest"
+# Every job the gate requires: the quick checks too, since on a ready pull request this is the one
+# required check and a failed `quick` must not merge behind it.
+REQUIRED="quick check types cli-exit attest"
 
 if [ "${DRAFT:-}" = "true" ]; then
   echo "pass: a draft runs only the quick checks; mark it ready for review to run the full suite"
   exit 0
 fi
 
-python3 - "$HEAVY" <<'PY'
+python3 - "$REQUIRED" <<'PY'
 import json, os, sys
 
-heavy = sys.argv[1].split()
+required = sys.argv[1].split()
 try:
     needs = json.loads(os.environ.get("NEEDS") or "")
 except ValueError:
@@ -44,7 +47,7 @@ if not isinstance(needs, dict):
 packages = os.environ.get("PACKAGES", "")
 
 bad, ok = [], []
-for job in heavy:
+for job in required:
     if job not in needs:
         bad.append(f"{job} is not in the gate's needs")
         continue
@@ -59,5 +62,5 @@ for job in heavy:
 if bad:
     print("fail: " + "; ".join(bad))
     sys.exit(1)
-print("pass: every heavy job ran and passed: " + ", ".join(ok))
+print("pass: every required job ran and passed: " + ", ".join(ok))
 PY

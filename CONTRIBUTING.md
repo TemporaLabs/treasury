@@ -128,7 +128,7 @@ reads and prepares everything, so there is no EVM tier here: the unit tier holds
 - **Use `npm ci`, not `npm install`.** It fails on a stale lockfile, which is what CI does.
 - **Open a pull request as a draft while you work.** A draft runs only the quick checks (workflow syntax,
   documentation links, version pins, sign-offs); the full suite runs once you mark it ready for review, and on
-  every push after that. The `ready-gate` check passes only when every one of those jobs ran and passed.
+  every push after that. The `ready-gate` check passes only when the quick checks and every one of those jobs ran and passed.
 - **Rebuild the bundle when source changes.** `dist/treasury.mjs` is committed,
   because a plugin install runs no build. After any change under `src/`, or to `registry/vaults.json`,
   `LICENSE` or `NOTICE`, run `npm run build` and commit the result; the same build refreshes the

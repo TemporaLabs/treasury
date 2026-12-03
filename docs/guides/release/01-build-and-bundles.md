@@ -87,8 +87,8 @@ published declarations are checked as a user's project checks them. The `attest`
 On a pull request these four are the heavy jobs: they skip while it is a draft and run once it is
 marked ready for review, and on every push after that. The `quick` job (workflow syntax, documentation
 links, version pins) and the sign-off check run on drafts too. GitHub counts a skipped job as passing,
-so the check that decides a merge is `ready-gate`: it passes on a draft, and otherwise only when every
-heavy job ran and passed (`.github/scripts/ready-gate.sh`, run as it is on the pull request's base commit).
+so the check that decides a merge is `ready-gate`: it passes on a draft, and otherwise only when `quick`
+and every heavy job ran and passed (`.github/scripts/ready-gate.sh`, run as it is on the pull request's base commit).
 
 `prepack` in `package.json` runs the build and refuses to pack if it changed `dist/treasury.mjs`,
 `THIRD_PARTY_NOTICES.md` or `llms.txt`, so a stale tree cannot be packed by accident.
