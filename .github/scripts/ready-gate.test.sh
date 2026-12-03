@@ -10,12 +10,15 @@ all() { # check types cli-exit attest results (quick passed)
 }
 
 pass=0 fail=0
-expect() { # name want(0|1) draft packages needs-json
+expect() { # name want(0|1) draft packages needs-json [live-draft, default true]
   local name="$1" want="$2" out got
-  out=$(DRAFT="$3" PACKAGES="$4" NEEDS="$5" bash "$gate" 2>&1); got=$?
+  out=$(DRAFT="$3" PACKAGES="$4" NEEDS="$5" LIVE_DRAFT="${6-true}" bash "$gate" 2>&1); got=$?
   if [ "$got" = "$want" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $name (exit $got, want $want): $out"; fi
 }
 
+expect "draft event, pull request now ready, fails"     1 true  ""  "" false
+expect "draft event, live state unreadable, fails"     1 true  ""  "" ""
+expect "draft event, live state not a flag, fails"     1 true  ""  "" null
 expect "draft passes with nothing run"                 0 true  ""  ""
 expect "draft passes even with failures"               0 true  yes "$(all failure failure failure failure)"
 expect "ready, everything passed"                      0 false yes "$(all success success success success)"

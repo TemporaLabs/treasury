@@ -10,6 +10,11 @@
 # switching it off with an `if:` gets past it. The gate's own job definition lives in ci.yml, which
 # a pull request can change, so a change there is for its reviewers to read.
 #
+# An event can say "draft" about a pull request that has since been marked ready: a push moments
+# before "ready for review" can leave only runs from the draft state. So a draft passes only when the
+# pull request's live state, read from the API, still says draft; if it says otherwise, or cannot be
+# read, the gate fails.
+#
 # The one exception is `attest`: it runs only where the tree carries the package, so it may be
 # skipped when `check` reported that it does not.
 #
@@ -17,7 +22,8 @@
 # loosen the gate that judges it.
 #
 # Input (environment):
-#   DRAFT     "true" on a draft pull request, anything else otherwise
+#   DRAFT     "true" when the event shows a draft pull request, anything else otherwise
+#   LIVE_DRAFT  with DRAFT=true: the pull request's `draft` as the API reads it now
 #   NEEDS     the job's `toJSON(needs)`
 #   PACKAGES  `needs.check.outputs.packages` ("yes" when the tree carries the package)
 # Exit 0 = pass, 1 = fail; the reason is printed either way.
@@ -28,6 +34,10 @@ set -euo pipefail
 REQUIRED="quick check types cli-exit attest"
 
 if [ "${DRAFT:-}" = "true" ]; then
+  if [ "${LIVE_DRAFT:-}" != "true" ]; then
+    echo "fail: this run is from the draft state, but the pull request's live draft flag reads '${LIVE_DRAFT:-unreadable}', not 'true'; convert it to draft and mark it ready again, or push, to run the full suite"
+    exit 1
+  fi
   echo "pass: a draft runs only the quick checks; mark it ready for review to run the full suite"
   exit 0
 fi

@@ -99,7 +99,7 @@ jobs:
           fi
       - name: the version-pin gate can still go red (24 offline cases)
         run: bash .github/scripts/version-pins.test.sh
-      - name: the ready gate can still go red (21 offline cases)
+      - name: the ready gate can still go red (24 offline cases)
         run: bash .github/scripts/ready-gate.test.sh
 
   # ── Heavy jobs: they skip on a draft (at job level, so `ready-gate` sees them as skipped) and run
@@ -561,6 +561,9 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -587,4 +590,12 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           NEEDS: ${{ toJSON(needs) }}
           PACKAGES: ${{ needs.check.outputs.packages }}
-        run: bash "$RUNNER_TEMP/ready-gate.sh"
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A run from the draft state passes only if the pull request is still a draft now.
+          LIVE_DRAFT=""
+          if [ "$DRAFT" = "true" ]; then
+            LIVE_DRAFT=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft) || LIVE_DRAFT=""
+          fi
+          LIVE_DRAFT="$LIVE_DRAFT" bash "$RUNNER_TEMP/ready-gate.sh"
