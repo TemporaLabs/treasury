@@ -9,7 +9,9 @@
  * one is `ready`, or the request has settled. The API reads the chain itself at that hash and says how the step landed.
  *
  * The guards are `invest`'s (`../invest/flow.ts`), for a flow the page drives rather than the command:
- *   - a step re-issued after it was sent is never put to the wallet again: the leg stops and names the hash;
+ *   - a step re-issued after it was sent is never put to the wallet again: the leg stops and names the hash. While the
+ *     API still lists the step just sent as ready at the generation it was sent at, it may only not show the send yet:
+ *     the request is read a bounded number of times more before that stop;
  *   - a hash the page could not hand over normally (`sent_unrecorded`) is still submitted, by that hash, once;
  *   - a submit the API refuses after a send stops the leg with the hash, and says not to send it again;
  *   - a request that stops passing the check stops the leg, and nothing more is sent.
@@ -291,12 +293,17 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
     request = r.body;
     return undefined;
   };
-  const checked = (): string | undefined => {
+  const checkedSteps = (): string | undefined => {
     const c = checkSteps(request.steps as never, intent);
     if (!c.ok) return `refused${c.step !== null ? ` (step ${c.step + 1} of ${request.steps.length})` : ""}: ${c.reason}. Nothing more was sent; read the request with ${read}`;
+    return undefined;
+  };
+  const checked = (): string | undefined => {
+    const bad = checkedSteps();
+    if (bad) return bad;
     // A step sent once and put up again (a new generation, or ready again) is never sent twice.
-    const again = request.steps.find((s) => sent.has(s.stepId) && s.state === "ready" && payloadOf(s) !== undefined);
-    if (again) return `refused: the API asks for step ${again.stepId} again after it was sent (transaction ${sent.get(again.stepId)}); not sent twice. Read the request with ${read}`;
+    const resent = request.steps.find((s) => sent.has(s.stepId) && s.state === "ready" && payloadOf(s) !== undefined);
+    if (resent) return `refused: the API asks for step ${resent.stepId} again after it was sent (transaction ${sent.get(resent.stepId)}); not sent twice. Read the request with ${read}`;
     return undefined;
   };
 
@@ -358,6 +365,8 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
       const s = request.steps[index];
       if (!s || !offered(request, s) || sent.has(s.stepId)) return { ok: false, reason: `step ${index + 1} is not the step the API offers to send now` };
       const description = calls()[index]!.description;
+      const sentGeneration = payloadOf(s)!.generation;
+      let sentStepReads = 0;
       // On record before the API is asked: whatever ends the flow from here on, the command reports this transaction.
       const entry: VaultTx = { step: index + 1, stepId: s.stepId, description, hash, verified: "unverified", detail: "the flow ended while this transaction was being recorded" };
       done.push(entry);
@@ -373,6 +382,25 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
       const refused = await submit(s.stepId, hash);
       if (refused) return stop(refused);
       for (;;) {
+        // The API may not show the send yet: read again, a bounded number of times, while it still lists this step as
+        // ready at the generation that was sent. Nothing is put to the wallet meanwhile. A new generation is the API
+        // asking for the step again, and so is anything it still says after the last read: both stop below.
+        const lagging = request.steps.find((x) => x.stepId === s.stepId);
+        if (
+          lagging?.state === "ready" &&
+          payloadOf(lagging)?.generation === sentGeneration &&
+          !FINAL_STATES.includes(request.state) &&
+          nextStops(request, read, again) === null &&
+          checkedSteps() === undefined &&
+          sentStepReads < EARN.sentStepReads &&
+          now() + pollMs < deadline
+        ) {
+          sentStepReads += 1;
+          await sleep(pollMs);
+          const unread = await refresh();
+          if (unread) return stop(`${unread}; transaction ${hash} was recorded. Do not send it again`);
+          continue;
+        }
         const bad = checked();
         if (bad) return stop(bad);
         const mine = request.steps.find((x) => x.stepId === s.stepId);

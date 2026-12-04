@@ -456,7 +456,8 @@ check is cancelled, and nothing opens. The page is handed only a checked step th
 sends exactly its `to`, `data` and `value`. Each hash goes to the API (`submit`), which reads the
 chain and says how the step landed; the request is then read again until the next step is ready or
 the request settles. A step is never put to the wallet twice: a step the API asks for again after it
-was sent is refused. A hash the page could not hand over is still submitted, by that hash, once. A
+was sent is refused. While the API still lists the step just sent as ready at the same generation, the
+request is first read for about 90 seconds more, since the API may not show the send yet. A hash the page could not hand over is still submitted, by that hash, once. A
 wallet error after the send was asked for is reported as not confirmed sent, never as declined. A
 request nothing was sent for is cancelled.
 
