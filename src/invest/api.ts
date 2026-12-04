@@ -35,7 +35,10 @@ export function failure(what: string, r: Extract<Result<unknown>, { ok: false }>
   const e = r.error;
   const retry = r.retryAfter !== undefined ? ` Try again in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
-  return new Error(`${what}: ${e.code}: ${e.message}${retry}${trace}`);
+  // An answer that was not in the API's own format (a gateway's 429 or 5xx page, a protocol error) has no code that
+  // says what went wrong: its HTTP status is all that tells a rate limit from an outage.
+  const status = e.code === "unreadable_answer" && r.status > 0 ? ` (HTTP ${r.status})` : "";
+  return new Error(`${what}: ${e.code}: ${e.message}${status}${retry}${trace}`);
 }
 
 /** The refusal for an owner call with no wallet connected: the connected wallet is the only owner either command acts for. */
