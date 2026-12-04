@@ -52279,7 +52279,9 @@ import { randomBytes as randomBytes2 } from "crypto";
 var TOKEN_EXPIRY_MARGIN_MS = 6e4;
 var ownerTokensPath = () => join2(connectDir(), "owner-tokens.json");
 var keyOf = (k) => [k.host.toLowerCase(), k.clientId, k.owner.toLowerCase(), k.audience].join("|");
-function readAll() {
+var MAX_THROTTLE_MS = 864e5;
+var throttleKeyOf = (host) => `sign-in-throttle|${host.toLowerCase()}`;
+function readFile() {
   let raw;
   try {
     raw = readFileSync2(ownerTokensPath(), "utf8");
@@ -52288,18 +52290,30 @@ function readAll() {
   }
   try {
     const v = JSON.parse(raw);
-    if (v === null || typeof v !== "object" || Array.isArray(v)) return {};
-    const out = {};
-    for (const [k, e4] of Object.entries(v)) {
-      const t = e4;
-      if (t && typeof t.token === "string" && t.token.length > 0 && typeof t.expiresAtIso === "string" && Number.isFinite(Date.parse(t.expiresAtIso))) {
-        out[k] = { token: t.token, expiresAtIso: t.expiresAtIso };
-      }
-    }
-    return out;
+    return v === null || typeof v !== "object" || Array.isArray(v) ? {} : v;
   } catch {
     return {};
   }
+}
+function readAll() {
+  const out = {};
+  for (const [k, e4] of Object.entries(readFile())) {
+    const t = e4;
+    if (t && typeof t.token === "string" && t.token.length > 0 && typeof t.expiresAtIso === "string" && Number.isFinite(Date.parse(t.expiresAtIso))) {
+      out[k] = { token: t.token, expiresAtIso: t.expiresAtIso };
+    }
+  }
+  return out;
+}
+function readThrottles(now) {
+  const out = {};
+  for (const [k, e4] of Object.entries(readFile())) {
+    const t = e4;
+    if (!k.startsWith("sign-in-throttle|") || !t || typeof t.throttledUntilIso !== "string") continue;
+    const left = Date.parse(t.throttledUntilIso) - now;
+    if (left > 0 && left <= MAX_THROTTLE_MS) out[k] = { throttledUntilIso: t.throttledUntilIso };
+  }
+  return out;
 }
 function writeAll(all) {
   mkdirSync2(connectDir(), { recursive: true, mode: 448 });
@@ -52324,17 +52338,32 @@ function writeOwnerToken(key, t, now = Date.now()) {
   const all = readAll();
   for (const [k, e4] of Object.entries(all)) if (Date.parse(e4.expiresAtIso) <= now) delete all[k];
   all[keyOf(key)] = { token: t.token, expiresAtIso: t.expiresAtIso };
-  writeAll(all);
+  writeAll({ ...readThrottles(now), ...all });
 }
-function clearOwnerToken(key) {
+function clearOwnerToken(key, now = Date.now()) {
   const all = readAll();
   if (!(keyOf(key) in all)) return;
   delete all[keyOf(key)];
-  writeAll(all);
+  writeAll({ ...readThrottles(now), ...all });
 }
-function clearOwnerTokens() {
-  const had = existsSync(ownerTokensPath());
+function readSignInWait(host, now = Date.now()) {
+  const t = readThrottles(now)[throttleKeyOf(host)];
+  return t ? Math.ceil((Date.parse(t.throttledUntilIso) - now) / 1e3) : void 0;
+}
+function writeSignInWait(host, seconds, now = Date.now()) {
+  const throttles = readThrottles(now);
+  const until = now + Math.min(seconds * 1e3, MAX_THROTTLE_MS);
+  const kept = throttles[throttleKeyOf(host)];
+  if (kept && Date.parse(kept.throttledUntilIso) >= until) return;
+  throttles[throttleKeyOf(host)] = { throttledUntilIso: new Date(until).toISOString() };
+  writeAll({ ...readAll(), ...throttles });
+}
+function clearOwnerTokens(now = Date.now()) {
+  const throttles = readThrottles(now);
+  const waiting = Object.keys(throttles).length > 0;
+  const had = existsSync(ownerTokensPath()) && (!waiting || Object.keys(readAll()).length > 0);
   rmSync2(ownerTokensPath(), { force: true });
+  if (waiting) writeAll(throttles);
   return had;
 }
 
@@ -52364,9 +52393,13 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
   const key = tokenKeyFor(owner);
   const host = apiHost();
   const kept = readOwnerToken(key, now() + (deps.minValidMs ?? 0));
-  const fresh = () => {
-    clearOwnerToken(key);
-    return signIn(client, {
+  const fresh = async () => {
+    clearOwnerToken(key, now());
+    const wait2 = readSignInWait(host, now());
+    if (wait2 !== void 0) {
+      return { ok: false, status: 0, error: { code: "rate_limited", message: "No sign-in was sent: the API refused an earlier one as rate limited.", outcome: "failed" }, retryAfter: wait2 };
+    }
+    const r = await signIn(client, {
       owner,
       signMessage: (message) => signMessage(owner, message),
       // The client goes on only when this returns true; `checkChallenge` throws on anything it refuses.
@@ -52376,6 +52409,13 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
       },
       audience: "both"
     });
+    if (!r.ok && (r.error.code === "rate_limited" || r.status === 429) && r.retryAfter !== void 0 && r.retryAfter > 0) {
+      try {
+        writeSignInWait(host, r.retryAfter, now());
+      } catch {
+      }
+    }
+    return r;
   };
   return withOwnerRetry(
     {
@@ -67146,7 +67186,7 @@ function buildConnectCommands(deps = {}) {
       const before = readSession()?.account;
       const r = await runConnect(deps);
       if (!r.result.ok) return Promise.reject(new Error(`not connected: ${r.result.reason}`));
-      if (before !== void 0 && before !== r.result.value.account) clearOwnerTokens();
+      if (before !== void 0 && before !== r.result.value.account) clearOwnerTokens(now().getTime());
       return JSON.stringify({ status: "connected", ...r.result.value, opened: r.opened }, null, 2);
     }
   );
@@ -67157,7 +67197,7 @@ function buildConnectCommands(deps = {}) {
       description: "Deletes the local connection record, the EVM and the Solana one, and the Tempora API sign-in tokens kept for it. It moves nothing and revokes nothing in the wallet itself.",
       inputSchema: {}
     },
-    async () => JSON.stringify({ status: "disconnected", hadConnection: clearSession(), hadSolanaConnection: clearSolanaSession(), hadOwnerTokens: clearOwnerTokens() }, null, 2)
+    async () => JSON.stringify({ status: "disconnected", hadConnection: clearSession(), hadSolanaConnection: clearSolanaSession(), hadOwnerTokens: clearOwnerTokens(now().getTime()) }, null, 2)
   );
   const now = deps.now ?? (() => /* @__PURE__ */ new Date());
   const solanaDeps = () => ({

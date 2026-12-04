@@ -79,7 +79,9 @@ All under `~/.config/treasury/` unless `TREASURY_CONNECT_HOME` moves it, written
 
 Only owner-tokens.json holds a credential: a token the API issued after the owner signed its sign-in message. It
 can read the owner's account and start or cancel requests; it cannot move money, because every step is still sent or
-signed by the owner's own wallet, and it expires on its own (the header of `src/connect/owner-tokens.ts`). A
+signed by the owner's own wallet, and it expires on its own (the header of `src/connect/owner-tokens.ts`). The same
+file keeps, for each API host, the wait a rate-limited sign-in was given; no sign-in is sent while it runs, and
+disconnecting keeps it. A
 connection grants nothing by itself: it fixes which account the confirm page will accept and pay. A new sign-in on
 either family, and `connect disconnect`, clear any pending acknowledgement and plan, since they were given for the
 previous account; `connect disconnect` also deletes both connection files and the kept tokens, and an EVM sign-in with
