@@ -22,6 +22,7 @@ import { linksFor } from "../src/links.js";
 import { defaultVault, getVault, listSolanaVaults, listVaults } from "../src/registry.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { keptTokenWallet, noHttp, standInApi } from "./fixtures/api.js";
+import { freePort } from "./fixtures/ports.js";
 
 /**
  * `treasury connect`, offline. No browser and no key: the tests play the page by speaking its HTTP
@@ -32,15 +33,6 @@ import { keptTokenWallet, noHttp, standInApi } from "./fixtures/api.js";
 const ACCOUNT = getAddress("0xabcdefabcdefabcdefabcdefabcdefabcdefabcd");
 const OTHER = getAddress("0x2222222222222222222222222222222222222222");
 const vault = defaultVault();
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const p = (s.address() as { port: number }).port;
-      s.close(() => resolve(p));
-    });
-  });
 
 let home: string;
 beforeEach(async () => {
