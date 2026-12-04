@@ -42,12 +42,18 @@ function run(entry: string, args: string[] = [], flags: string[] = []): Promise<
 describe("the bundle runs the CLI only when it is the entry file", () => {
   let dir: string;
   let bin: string; // an extensionless symlink named like npm's bin, pointing at the bundle
+  let linked = true; // false only where this account may not make a symlink (Windows without Developer Mode)
   let importer: string; // a script that imports the bundle without being it
 
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "treasury-entry-"));
     bin = join(dir, "treasury");
-    symlinkSync(BUNDLE, bin);
+    try {
+      symlinkSync(BUNDLE, bin);
+    } catch (e) {
+      if (process.platform !== "win32" || (e as NodeJS.ErrnoException).code !== "EPERM") throw e;
+      linked = false;
+    }
     importer = join(dir, "importer.mjs");
     writeFileSync(importer, `import ${JSON.stringify(pathToFileURL(BUNDLE).href)};\n`);
   });
@@ -63,13 +69,15 @@ describe("the bundle runs the CLI only when it is the entry file", () => {
     expect(r.code).toBe(0);
   });
 
-  it("run through an extensionless symlink named `treasury` — npm's bin shape — it answers --version", async () => {
+  it("run through an extensionless symlink named `treasury` — npm's bin shape — it answers --version", async ({ skip }) => {
+    skip(!linked, "this account may not make a symlink");
     const r = await run(bin, ["--version"]);
     expect(r.stdout.trim()).toBe(VERSION);
     expect(r.stderr).toBe("");
   });
 
-  it("run through that symlink with `--preserve-symlinks-main`, it still reports its OWN version and registry", async () => {
+  it("run through that symlink with `--preserve-symlinks-main`, it still reports its OWN version and registry", async ({ skip }) => {
+    skip(!linked, "this account may not make a symlink");
     // With the flag, import.meta.url is the symlink's path, not the bundle's. The version and registry are
     // inlined into the bundle, so nothing is resolved from the symlink's directory (a consumer's node_modules/).
     const version = await run(bin, ["--version"], ["--preserve-symlinks-main"]);
