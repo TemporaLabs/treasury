@@ -4,6 +4,24 @@ All notable changes to Agent Treasury are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 Pre-1.0, minor versions may change tool names, schemas and behaviour.
 
+## [v0.2.1] - Unreleased
+
+### Fixed
+- **`invest withdraw` ignores an idle figure that is not a finite number.** An `idleUsd` of `Infinity` or `NaN` from the
+  API is no longer used to read the chain balance or to add a USDT holding, so the withdrawal is refused as if the
+  account held nothing, and nothing is signed or sent.
+
+### Changed
+- **`@temporalabs/client` 0.2.2**, pinned exactly (was 0.2.1). It is generated from API 0.2.2, whose additions are
+  optional; Treasury calls none of the new ones, and the client's checks before signing are unchanged. When a call to
+  the API gets no answer, the client's message now says if the connection was refused or its timeout ran out.
+- The holdings lookup that `invest withdraw` uses is shared between the command and the balance check; behaviour is
+  unchanged.
+- CI: the types job no longer persists checkout credentials.
+- Documentation: the architecture guides' history line notes the move to `docs/architecture/` in v0.2.0.
+- Documentation: smart-contract wallets are not supported. The Tempora API's sign-in now accepts only a signature
+  made with the account's own key. `connect wallet`'s local check is unchanged.
+
 ## [v0.2.0] - 2026-11-23
 
 ### Fixed

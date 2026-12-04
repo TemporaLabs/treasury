@@ -7,8 +7,9 @@ browser launcher checks to see whether there is a browser to open (`DISPLAY`, `W
 `SSH_CONNECTION`, `SSH_TTY`) — so a variable read anywhere else in the package fails the build.
 
 **On the EVM chains, `treasury earn` and `treasury connect` read no RPC variable.** They call the Tempora API
-(`TREASURY_API_URL`, below), which reads those chains itself, and nothing else, except that `connect wallet` checks a
-smart-contract wallet's sign-in through `TREASURY_RPC_BASE`. The other EVM chains' RPC variables are read only by
+(`TREASURY_API_URL`, below), which reads those chains itself, and nothing else, except that `connect wallet`, when a
+signature fails its offline check, asks Base through `TREASURY_RPC_BASE` (smart-contract wallets are
+[not supported](install.md#connecting-a-wallet-treasury-connect): the API's sign-in refuses them). The other EVM chains' RPC variables are read only by
 `npm run registry:check`, which reconciles the registry's rows against each chain; every one of them is still
 registered with the redactor, so a value set in the environment never appears in output. On Solana every command
 still reads its own chain, through `TREASURY_RPC_SOLANA`.
@@ -19,7 +20,7 @@ with "returned no data", which looks like a broken vault, not like a misconfigur
 
 | variable | purpose | unset |
 |---|---|---|
-| `TREASURY_RPC_BASE` | the Base RPC `connect wallet` checks a smart-contract wallet's sign-in through (ERC-1271 / ERC-6492), whatever chain the vault is on; also what `registry:check` reads Base through | falls back to `BASE_RPC_URL`, then to Base's public endpoint `https://mainnet.base.org`, which rate-limits after a handful of calls |
+| `TREASURY_RPC_BASE` | the Base RPC `connect wallet` asks when a signature fails its offline check (ERC-1271 / ERC-6492; the API's sign-in still refuses a smart-contract wallet), whatever chain the vault is on; also what `registry:check` reads Base through | falls back to `BASE_RPC_URL`, then to Base's public endpoint `https://mainnet.base.org`, which rate-limits after a handful of calls |
 | `BASE_RPC_URL` | a conventional alias, used when `TREASURY_RPC_BASE` is unset — through the plugin too | — |
 | `TREASURY_RPC_ARBITRUM` | the Arbitrum One RPC `registry:check` reads the registry's Arbitrum One rows through | falls back to `ARBITRUM_RPC_URL`, then to Arbitrum's public endpoint `https://arb1.arbitrum.io/rpc`, which also rate-limits |
 | `ARBITRUM_RPC_URL` | a conventional alias, used when `TREASURY_RPC_ARBITRUM` is unset — through the plugin too | — |
@@ -66,7 +67,7 @@ No telemetry or analytics from Treasury itself. On the EVM chains, the `earn`, `
 the Tempora API (`TREASURY_API_URL`, above) and no other host, only through `@temporalabs/client`: its MCP endpoint
 for earn's reads and requests, its HTTP routes for the owner's sign-in and for invest; see
 [security-model.md](security-model.md#the-vaults-on-the-evm-chains-treasury-earn-and-treasury-connect). The one RPC
-read left there is `connect wallet`'s check of a smart-contract wallet's sign-in, through `TREASURY_RPC_BASE`, and
+read left there is `connect wallet`'s check, through `TREASURY_RPC_BASE`, of a signature that fails offline, and
 `invest withdraw`'s one balance read from BNB Chain's public RPC for an account that has not yet rebalanced. On
 Solana the commands call no host but Solana's RPC endpoints above. There is no yield API, no vendor endpoint, and no
 code path that could add one without a code change. The other exception is the
