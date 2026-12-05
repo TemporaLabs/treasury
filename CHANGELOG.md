@@ -12,9 +12,10 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   account held nothing, and nothing is signed or sent.
 
 ### Changed
-- **`@temporalabs/client` 0.2.2**, pinned exactly (was 0.2.1). It is generated from API 0.2.2, whose additions are
-  optional; Treasury calls none of the new ones, and the client's checks before signing are unchanged. When a call to
-  the API gets no answer, the client's message now says if the connection was refused or its timeout ran out.
+- **`@temporalabs/client` 0.2.4**, pinned exactly (v0.2.0 used 0.2.1). It is generated from API 0.2.4: the agent's run
+  calls are replaced by agent interaction calls, and every other call is unchanged. Treasury calls none of the agent
+  calls, and the client's checks before signing are unchanged. When a call to the API gets no answer, the client's
+  message now says if the connection was refused or its timeout ran out.
 - The holdings lookup that `invest withdraw` uses is shared between the command and the balance check; behaviour is
   unchanged.
 - CI: the types job no longer persists checkout credentials.
