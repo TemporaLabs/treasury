@@ -11,7 +11,7 @@ name: Dependabot target
 # out or runs anything from a pull request.
 #
 # A schedule runs the copy of this file on the default branch, so a change here takes effect once it
-# reaches `main`.
+# reaches `main`. GitHub turns off a public repository's schedules after 60 days with no activity.
 # Moving a pull request does not re-run its checks: the move is made with the workflow's own token,
 # which starts no workflows, so a moved pull request shows checks computed against `main`. Close and
 # reopen it (as a person, not as this workflow) so they run against its new base before merging.
@@ -44,9 +44,10 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          DEFAULT: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+          # A schedule's event carries no repository object, so the default branch is read from the API.
+          DEFAULT=$(gh api "repos/$REPO" --jq .default_branch)
           latest=$(gh api "repos/$REPO/branches" --paginate --jq '.[].name' | grep -E '^release/v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           if [ -z "$latest" ]; then echo "no release branch to move to; nothing to do"; exit 0; fi
           gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
