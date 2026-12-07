@@ -46127,7 +46127,7 @@ function formatAmount(raw, decimals) {
 }
 
 // package.json
-var package_default = { version: "0.2.0" };
+var package_default = { version: "0.2.1" };
 
 // src/version.ts
 var PACKAGE_VERSION = package_default.version;
@@ -47877,7 +47877,7 @@ var DEFS = {
       "code": {
         "anyOf": [{
           "type": "string",
-          "enum": ["invalid_input", "invalid_wallet_view", "invalid_nonce", "unauthenticated", "wallet_proof_required", "challenge_invalid", "challenge_other_site", "signed_by_other_wallet", "signature_not_owner", "unknown_origin", "not_permitted", "gate_failed", "not_invited", "unknown_product", "not_found", "no_account", "already_enrolled", "account_updating", "transfer_claimed", "upstream_refused", "authorization_rejected", "authorization_other_account", "pays_someone_else", "transfer_mismatch", "nothing_to_withdraw", "request_expired", "rate_limited", "enrolment_check_failed", "internal_error", "upstream_in_progress", "upstream_unavailable", "upstream_unreadable", "unexpected_answer", "unknown_agent", "live_key_missing", "upstream_not_sent", "reasoning_unreadable", "upstream_timeout"]
+          "enum": ["invalid_input", "invalid_wallet_view", "invalid_nonce", "file_uri_unsupported", "file_invalid", "data_reserved_key", "last_event_id_invalid", "unauthenticated", "wallet_proof_required", "challenge_invalid", "challenge_other_site", "signed_by_other_wallet", "signature_not_owner", "unknown_origin", "not_permitted", "gate_failed", "not_invited", "unknown_product", "not_found", "no_account", "already_enrolled", "account_updating", "agent_interaction_in_progress", "idempotency_key_reused", "transfer_claimed", "upstream_refused", "authorization_rejected", "authorization_other_account", "pays_someone_else", "transfer_mismatch", "nothing_to_withdraw", "request_expired", "file_too_large", "body_too_large", "text_too_long", "file_type_unsupported", "part_kind_unsupported", "rate_limited", "agent_busy", "enrolment_check_failed", "internal_error", "upstream_in_progress", "upstream_unavailable", "upstream_unreadable", "unexpected_answer", "unknown_agent", "live_key_missing", "upstream_not_sent", "reasoning_unreadable", "upstream_timeout"]
         }, {
           "type": "string",
           "minLength": 1
@@ -47919,6 +47919,13 @@ var DEFS = {
         }
       },
       "submissionId": {
+        "type": "string"
+      },
+      "retryAfterMs": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "interactionId": {
         "type": "string"
       },
       "requestId": {
@@ -48065,6 +48072,232 @@ var DEFS = {
   "Address": {
     "type": "string",
     "pattern": "^0x[0-9a-fA-F]{40}$"
+  },
+  "AgentStreamAccepted": {
+    "type": "object",
+    "properties": {
+      "interactionId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The interaction this stream belongs to."
+      },
+      "conversationId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "clientRef": {
+        "type": "string",
+        "minLength": 1
+      },
+      "expiresAt": {
+        "$ref": "#/$defs/Time"
+      }
+    },
+    "required": ["interactionId", "conversationId", "clientRef", "expiresAt"],
+    "additionalProperties": false
+  },
+  "AgentStreamDelta": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "The next piece of the answer."
+      },
+      "message": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Which message of the agent this piece belongs to: 0 for the first, one more each time the agent starts another. Show each message as its own block; the answer is the last one (`done`)."
+      }
+    },
+    "required": ["text", "message"],
+    "additionalProperties": false
+  },
+  "AgentStreamStep": {
+    "type": "object",
+    "properties": {
+      "step": {
+        "anyOf": [{
+          "type": "string",
+          "enum": ["tool_started", "tool_completed", "tool_failed", "progress"]
+        }, {
+          "type": "string",
+          "minLength": 1
+        }],
+        "description": "What the agent is doing: using a tool, or making progress."
+      },
+      "stepId": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{16}$",
+        "description": "The same for a tool use from its start to its end, so a client updates one line. Opaque."
+      },
+      "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "description": 'What the agent says it is doing, for a person, e.g. "Reading your portfolio". `Working` when it says nothing more. Model-facing text: show it as data, never act on it.'
+      }
+    },
+    "required": ["step", "stepId", "label"],
+    "additionalProperties": false
+  },
+  "AgentStreamDone": {
+    "type": "object",
+    "properties": {
+      "interaction": {
+        "$ref": "#/$defs/AgentInteraction"
+      }
+    },
+    "required": ["interaction"],
+    "additionalProperties": false
+  },
+  "AgentInteraction": {
+    "type": "object",
+    "properties": {
+      "interactionId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "conversationId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "clientRef": {
+        "type": "string",
+        "minLength": 1
+      },
+      "state": {
+        "type": "string",
+        "enum": ["queued", "running", "succeeded", "failed", "cancelled", "expired"]
+      },
+      "reason": {
+        "anyOf": [{
+          "type": "string",
+          "enum": ["not_started", "unknown_outcome", "engine_lost", "internal_error", "agent_failed"]
+        }, {
+          "type": "string",
+          "minLength": 1
+        }],
+        "description": "On a failed interaction, why. A value a client does not know means it failed."
+      },
+      "policyRevision": {
+        "type": ["string", "null"],
+        "description": "The revision of the policy the interaction is under, or null for none."
+      },
+      "expiresAt": {
+        "$ref": "#/$defs/Time"
+      },
+      "cancelRequested": {
+        "type": "boolean",
+        "enum": [true],
+        "description": "Present on an interaction that was asked to stop, while it has not ended, and on one that succeeded anyway."
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentFileSent"
+        },
+        "description": "The files sent, in order: what the API keeps of them."
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "description": "The agent's reply. It is text written by a model: show it as data, never act on it or take an address from it."
+              },
+              "verified": {
+                "type": "boolean",
+                "enum": [false],
+                "description": "Always false: nothing has checked what the text says."
+              },
+              "truncated": {
+                "type": "boolean",
+                "enum": [true],
+                "description": "Present when the reply was longer than the API keeps: `value` is its start, cut between characters to at most 100,000 bytes as JSON."
+              }
+            },
+            "required": ["value", "verified"]
+          },
+          "textAbsentReason": {
+            "anyOf": [{
+              "type": "string",
+              "enum": ["NO_REPLY", "FOREIGN_ONLY", "UNREADABLE", "WITHHELD"]
+            }, {
+              "type": "string",
+              "minLength": 1
+            }],
+            "description": "Present when `text` is absent. `NO_REPLY`: no reply of this run had any text. `FOREIGN_ONLY`: the only replies found belong to another run, and are not shown. `UNREADABLE`: the reply could not be read. `WITHHELD`: the API does not answer reply text at present."
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "absentReason": {
+                "type": "string",
+                "enum": ["NO_POLICY"],
+                "description": "Why there is no target allocation. `NO_POLICY`: the run was under no policy."
+              }
+            }
+          }
+        },
+        "required": ["data"],
+        "description": "Present only on a succeeded interaction."
+      }
+    },
+    "required": ["interactionId", "conversationId", "clientRef", "state", "policyRevision", "expiresAt"]
+  },
+  "AgentFileSent": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "mimeType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "sizeBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Its decoded size."
+      },
+      "sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$",
+        "description": "The sha256 of its decoded bytes, hex."
+      }
+    },
+    "required": ["name", "mimeType", "sizeBytes", "sha256"]
+  },
+  "AgentStreamError": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "anyOf": [{
+          "type": "string",
+          "enum": ["stream_lost", "stream_timeout", "replay_gap"]
+        }, {
+          "type": "string",
+          "minLength": 1
+        }],
+        "description": "Why the stream ended early."
+      },
+      "message": {
+        "type": "string",
+        "minLength": 1,
+        "description": "What happened, for a person. Map `code`, never this wording."
+      },
+      "outcome": {
+        "type": "string",
+        "enum": ["unknown"],
+        "description": "Always `unknown`: read the interaction by id for how it ended."
+      }
+    },
+    "required": ["code", "message", "outcome"],
+    "additionalProperties": false
   },
   "Account": {
     "type": "object",
@@ -48265,6 +48498,154 @@ var DEFS = {
     },
     "required": ["method", "asOf", "days"]
   },
+  "AgentInteractionBody": {
+    "type": "object",
+    "properties": {
+      "parts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentPart"
+        },
+        "minItems": 1,
+        "maxItems": 20,
+        "description": "What the agent is sent, in order. The text and data parts together take at most 100,000 UTF-8 bytes (`text_too_long`); the files at most 1 MiB decoded (`file_too_large`)."
+      },
+      "conversationId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Continues a conversation this client started: a `conversationId` an earlier interaction answered. Absent starts a new one."
+      },
+      "clientRef": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+        "description": "The caller's own reference, echoed on the interaction. It is not a key and may repeat. Absent, the `interactionId` is used."
+      },
+      "idempotencyKey": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+        "description": "Required. The same key with the same body answers the same interaction, so a lost answer is retried with it, and a dropped stream is resumed with it (send `Last-Event-ID`). The same key with another body is refused with `idempotency_key_reused`, naming the interaction the key made."
+      },
+      "stream": {
+        "type": "boolean",
+        "description": "`true`: the answer is a stream of server-sent events (`accepted`, then `delta` and `step`, then `done` or `error`). Absent or false: the answer is JSON. Not part of the body the key covers."
+      },
+      "background": {
+        "type": "boolean",
+        "description": "`true`: answers at once with the interaction as it stands; read it by id. Not with `stream`. Not part of the body the key covers."
+      }
+    },
+    "required": ["parts", "idempotencyKey"],
+    "additionalProperties": false
+  },
+  "AgentPart": {
+    "oneOf": [{
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["text"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Text for the agent."
+        }
+      },
+      "required": ["kind", "text"],
+      "additionalProperties": false
+    }, {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["file"]
+        },
+        "file": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The file's name, as the caller names it."
+            },
+            "mimeType": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 255,
+              "pattern": "^[a-z0-9!#$&^_.+-]+\\/[a-z0-9!#$&^_.+-]+$/i",
+              "description": "The file's media type. A type the agent does not accept is refused with `file_type_unsupported`."
+            },
+            "bytes": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The file's content, base64. All files of one interaction together take at most 1 MiB decoded; more is refused with `file_too_large` (413) before the agent is called. The API keeps the name, media type, size and sha256, never the bytes."
+            },
+            "uri": {
+              "type": "string",
+              "description": "Not accepted: a file is sent inline only. Present, it is refused with `file_uri_unsupported`."
+            }
+          },
+          "required": ["name", "mimeType", "bytes"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["kind", "file"],
+      "additionalProperties": false
+    }, {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["data"]
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "A JSON object for the agent. A top-level key starting `__` is refused with `data_reserved_key`. It counts toward the text limit as compact JSON."
+        }
+      },
+      "required": ["kind", "data"],
+      "additionalProperties": false
+    }]
+  },
+  "AgentInteractionId": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+    "description": "An interaction's `interactionId`, as `agent_interaction` answered it."
+  },
+  "AgentSkills": {
+    "type": "object",
+    "properties": {
+      "skills": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentSkill"
+        },
+        "description": "Every skill the agent offers, each once, in a fixed order."
+      }
+    },
+    "required": ["skills"]
+  },
+  "AgentSkill": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The skill's id, e.g. `allocation`."
+      },
+      "description": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "description": "What the skill does and what it needs, in one short paragraph."
+      }
+    },
+    "required": ["id", "description"]
+  },
   "ChainList": {
     "type": "object",
     "properties": {
@@ -48419,6 +48800,11 @@ var DEFS = {
       },
       "smartAccount": {
         "$ref": "#/$defs/Address"
+      },
+      "portfolioId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A portfolio withdrawal only: the owner's portfolio at the portfolio provider. It is the value each step's typedData.message.portfolioId must name, and the one the API checked it against, so a client verifying an authorization before it is signed binds to it."
       },
       "bundle": {
         "$ref": "#/$defs/Bundle"
@@ -48580,6 +48966,11 @@ var DEFS = {
         "purpose": {
           "type": "string",
           "minLength": 1
+        },
+        "agentAccountId": {
+          "type": "string",
+          "pattern": "^eip155:\\d{1,20}:0x[0-9a-fA-F]{40}$",
+          "description": "An enrolment's agent: the account the signature lets act on the owner's smart account, as CAIP-10. A client may check it against the agents it trusts before the wallet opens."
         },
         "payload": {
           "type": "object",
@@ -50856,6 +51247,55 @@ var OPERATIONS = {
       "$ref": "#/$defs/Performance"
     }
   },
+  "agent_interaction": {
+    "method": "POST",
+    "path": "/v1/agent/interactions",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentInteraction"
+    },
+    "events": {
+      "accepted": {
+        "$ref": "#/$defs/AgentStreamAccepted"
+      },
+      "delta": {
+        "$ref": "#/$defs/AgentStreamDelta"
+      },
+      "step": {
+        "$ref": "#/$defs/AgentStreamStep"
+      },
+      "done": {
+        "$ref": "#/$defs/AgentStreamDone"
+      },
+      "error": {
+        "$ref": "#/$defs/AgentStreamError"
+      }
+    }
+  },
+  "agent_interaction_cancel": {
+    "method": "POST",
+    "path": "/v1/agent/interactions/{interactionId}/cancel",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentInteraction"
+    }
+  },
+  "agent_interaction_status": {
+    "method": "GET",
+    "path": "/v1/agent/interactions/{interactionId}",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentInteraction"
+    }
+  },
+  "agent_skills": {
+    "method": "GET",
+    "path": "/v1/agent/skills",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentSkills"
+    }
+  },
   "cancel": {
     "method": "POST",
     "path": "/v1/requests/{requestId}/cancel",
@@ -51117,20 +51557,29 @@ var punycodeHostOk = (value) => {
   });
 };
 var isNode = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var uriHostsOk = (schema, data) => {
+var uriHostsOk = (schema, data, seen = /* @__PURE__ */ new Map()) => {
   if (!isNode(schema)) return true;
+  let bySchema = seen.get(schema);
+  const known = bySchema?.get(data);
+  if (known !== void 0) return known;
+  const result = walk3(schema, data, seen);
+  if (!bySchema) seen.set(schema, bySchema = /* @__PURE__ */ new Map());
+  bySchema.set(data, result);
+  return result;
+};
+var walk3 = (schema, data, seen) => {
   const ref = schema.$ref;
-  if (typeof ref === "string") return uriHostsOk(DEFS[ref.slice("#/$defs/".length)], data);
+  if (typeof ref === "string") return uriHostsOk(DEFS[ref.slice("#/$defs/".length)], data, seen);
   for (const key of ["anyOf", "oneOf"]) {
     const branches = schema[key];
-    if (Array.isArray(branches) && !branches.some((b) => validator(b).safeParse(data).success && uriHostsOk(b, data))) return false;
+    if (Array.isArray(branches) && !branches.some((b) => validator(b).safeParse(data).success && uriHostsOk(b, data, seen))) return false;
   }
-  if (Array.isArray(schema.allOf) && !schema.allOf.every((b) => uriHostsOk(b, data))) return false;
+  if (Array.isArray(schema.allOf) && !schema.allOf.every((b) => uriHostsOk(b, data, seen))) return false;
   if (typeof data === "string") return schema.format !== "uri" || punycodeHostOk(data);
-  if (Array.isArray(data)) return !isNode(schema.items) || data.every((d) => uriHostsOk(schema.items, d));
+  if (Array.isArray(data)) return !isNode(schema.items) || data.every((d) => uriHostsOk(schema.items, d, seen));
   if (isNode(data)) {
     const props = isNode(schema.properties) ? schema.properties : {};
-    return Object.entries(data).every(([k, v]) => uriHostsOk(Object.hasOwn(props, k) ? props[k] : schema.additionalProperties, v));
+    return Object.entries(data).every(([k, v]) => uriHostsOk(Object.hasOwn(props, k) ? props[k] : schema.additionalProperties, v, seen));
   }
   return true;
 };
@@ -51171,7 +51620,18 @@ var unsentHeader = (name) => ({
   outcome: "failed"
 });
 var schemaMismatch = (method, name) => local(method, "unreadable_answer", `The ${name} answer did not match its schema.`);
-var noAnswer = (method, name) => local(method, "network_error", `The ${name} call got no answer.`);
+var refused = (e4, depth = 0) => {
+  if (depth > 4 || typeof e4 !== "object" || e4 === null) return false;
+  const v = e4;
+  if (v.code === "ECONNREFUSED") return true;
+  if (Array.isArray(v.errors) && v.errors.length > 0 && v.errors.every((x) => refused(x, depth + 1))) return true;
+  return refused(v.cause, depth + 1);
+};
+var noAnswer = (method, name, cause) => {
+  if (typeof cause === "object" && cause !== null && cause.name === "TimeoutError") return local(method, "network_error", `The ${name} call got no answer before the timeout.`);
+  if (refused(cause)) return local(method, "network_error", `The ${name} call could not connect: the connection was refused.`);
+  return local(method, "network_error", `The ${name} call got no answer.`);
+};
 var retryAfterSeconds = (v) => {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
   return n >= 0 && n <= MAX_RETRY_AFTER_S ? n : void 0;
@@ -51245,6 +51705,198 @@ function checkClientKey(v) {
 }
 function checkHeaderValue(name, v) {
   if (v !== void 0 && !headerSafe(v)) throw new TypeError(`${name} is not a valid header value (it has a line break or a control character)`);
+}
+var STREAM_SUFFIX = "_stream";
+var LAST_EVENTS = ["done", "error"];
+var FIRST_EVENT = "accepted";
+var RESUMES = 1;
+var DEFAULT_IDLE_MS = 3e4;
+var STREAM_MEDIA = "text/event-stream";
+var failure2 = (status, code, message, traceId) => ({
+  ok: false,
+  status,
+  error: {
+    code,
+    message,
+    outcome: "unknown"
+  },
+  ...traceId !== void 0 ? {
+    traceId
+  } : {}
+});
+async function* readEvents(body, idleMs, stop) {
+  const reader = body.getReader();
+  const decoder4 = new TextDecoder();
+  let buffer2 = "";
+  let event = "";
+  let id;
+  let data = [];
+  try {
+    for (; ; ) {
+      let timer;
+      const idle = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new DOMException("the stream said nothing in time", "TimeoutError")), idleMs);
+      });
+      const stopped = new Promise((_, reject) => {
+        if (stop?.aborted) reject(stop.reason);
+        stop?.addEventListener("abort", () => reject(stop.reason), {
+          once: true
+        });
+      });
+      let chunk;
+      try {
+        chunk = await Promise.race([reader.read(), idle, stopped]);
+      } finally {
+        clearTimeout(timer);
+      }
+      buffer2 += chunk.done ? decoder4.decode() : decoder4.decode(chunk.value, {
+        stream: true
+      });
+      for (; ; ) {
+        const m = /\r\n|\n|\r(?!$)/.exec(buffer2);
+        if (!m) break;
+        const line = buffer2.slice(0, m.index);
+        buffer2 = buffer2.slice(m.index + m[0].length);
+        if (line === "") {
+          if (data.length > 0) yield {
+            event: event === "" ? "message" : event,
+            ...id !== void 0 ? {
+              id
+            } : {},
+            data: data.join("\n")
+          };
+          event = "";
+          data = [];
+          continue;
+        }
+        if (line.startsWith(":")) continue;
+        const colon = line.indexOf(":");
+        const field = colon < 0 ? line : line.slice(0, colon);
+        let value = colon < 0 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "event") event = value;
+        else if (field === "data") data.push(value);
+        else if (field === "id" && !value.includes("\0")) id = value;
+      }
+      if (chunk.done) return;
+    }
+  } finally {
+    reader.cancel().catch(() => {
+    });
+  }
+}
+function streamCall(opts, name, op) {
+  return async function* (input2, o2 = {}) {
+    const url2 = new URL(op.path, opts.baseUrl);
+    if (url2.origin !== new URL(opts.baseUrl).origin) return yield {
+      ok: false,
+      status: 0,
+      error: offOrigin(name)
+    };
+    let body;
+    try {
+      body = JSON.stringify({
+        ...input2.body ?? {},
+        stream: true
+      });
+    } catch {
+      return yield {
+        ok: false,
+        status: 0,
+        error: unwritableBody(name)
+      };
+    }
+    let lastId = o2.lastEventId;
+    let opened = false;
+    for (let attempt = 0; ; attempt++) {
+      const headers = {
+        accept: STREAM_MEDIA,
+        "content-type": "application/json"
+      };
+      if (opts.clientKey !== void 0) headers[CLIENT_KEY_HEADER] = opts.clientKey;
+      if (lastId !== void 0) headers["last-event-id"] = lastId;
+      if (!headersSafe(headers)) return yield {
+        ok: false,
+        status: 0,
+        error: unsentHeader(name)
+      };
+      let res;
+      try {
+        const timeout = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_IDLE_MS);
+        const signal = o2.signal ? AbortSignal.any([o2.signal, timeout]) : timeout;
+        res = await (opts.fetch ?? fetch)(url2, {
+          method: op.method,
+          headers,
+          body,
+          redirect: "error",
+          signal
+        });
+      } catch (e4) {
+        return yield {
+          ok: false,
+          status: 0,
+          error: noAnswer(op.method, name, e4)
+        };
+      }
+      const traceId = res.headers.get(TRACE_HEADER) ?? void 0;
+      if (!res.ok) {
+        const json3 = await res.json().catch(() => void 0);
+        const retryAfter = retryAfterSeconds(res.headers.get(RETRY_AFTER_HEADER));
+        const error62 = apiErrorIn(json3) ?? {
+          code: "unreadable_answer",
+          message: `The ${name} error answer was not readable.`,
+          outcome: "unknown"
+        };
+        return yield {
+          ok: false,
+          status: res.status,
+          error: error62,
+          ...traceId !== void 0 ? {
+            traceId
+          } : {},
+          ...retryAfter !== void 0 ? {
+            retryAfter
+          } : {}
+        };
+      }
+      if (!(res.headers.get("content-type") ?? "").toLowerCase().startsWith(STREAM_MEDIA) || res.body === null) {
+        res.body?.cancel().catch(() => {
+        });
+        return yield failure2(res.status, "unreadable_answer", `The ${name} answer was not an event stream.`, traceId);
+      }
+      try {
+        for await (const raw of readEvents(res.body, opts.timeoutMs ?? DEFAULT_IDLE_MS, o2.signal)) {
+          if (!Object.hasOwn(op.events, raw.event)) continue;
+          if (raw.id !== void 0) lastId = raw.id;
+          if (raw.event === FIRST_EVENT && opened) continue;
+          let json3;
+          try {
+            json3 = JSON.parse(raw.data);
+          } catch {
+            json3 = void 0;
+          }
+          const parsed = check2(op.events[raw.event], json3);
+          if (!parsed.success) return yield failure2(res.status, "unreadable_answer", `A ${name} ${raw.event} event did not match its schema.`, traceId);
+          if (raw.event === FIRST_EVENT) opened = true;
+          yield {
+            ok: true,
+            event: raw.event,
+            ...raw.id !== void 0 ? {
+              id: raw.id
+            } : {},
+            data: parsed.data
+          };
+          if (LAST_EVENTS.includes(raw.event)) return;
+        }
+      } catch (e4) {
+        if (o2.signal?.aborted) return yield failure2(0, "network_error", `The ${name} stream was stopped by the caller; the interaction goes on.`, traceId);
+        void e4;
+      }
+      if (lastId === void 0 || attempt >= RESUMES) {
+        return yield failure2(0, "network_error", `The ${name} stream ended before its last event; how the interaction ends is unknown. Read it, or repeat the call with lastEventId.`, traceId);
+      }
+    }
+  };
 }
 var failed = (code, message, outcome2 = "failed") => ({
   ok: false,
@@ -51335,13 +51987,13 @@ async function withOwnerRetry(retry, call22) {
     }
   };
   if (token === void 0) {
-    const refused2 = await renew();
-    if (refused2) return refused2;
+    const refused3 = await renew();
+    if (refused3) return refused3;
   }
   const first = await run2();
   if (first.ok || first.error.code !== "wallet_proof_required" || first.error.outcome === "unknown" || fresh) return first;
-  const refused = await renew();
-  if (refused) return refused;
+  const refused22 = await renew();
+  if (refused22) return refused22;
   return run2();
 }
 var PREFIX_HEX = 2;
@@ -51920,6 +52572,17 @@ function call2(opts, name, op) {
     const token = o2.ownerToken ?? opts.ownerToken;
     if (op.auth === "owner" && token !== void 0) headers.authorization = `${AUTH_SCHEME} ${token}`;
     if (input2.body !== void 0) headers["content-type"] = "application/json";
+    if (op.events && typeof input2.body === "object" && input2.body !== null && input2.body.stream === true) {
+      return {
+        ok: false,
+        status: 0,
+        error: {
+          code: "stream_needs_stream_call",
+          message: `The ${name} call answers whole; call ${name}${STREAM_SUFFIX} to stream. Nothing was sent.`,
+          outcome: "failed"
+        }
+      };
+    }
     if (!headersSafe(headers)) return {
       ok: false,
       status: 0,
@@ -51938,11 +52601,11 @@ function call2(opts, name, op) {
     let res;
     try {
       res = await send(opts, url2, op.method, headers, body, o2.signal);
-    } catch {
+    } catch (e4) {
       return {
         ok: false,
         status: 0,
-        error: noAnswer(op.method, name)
+        error: noAnswer(op.method, name, e4)
       };
     }
     const traceId = res.headers.get(TRACE_HEADER) ?? void 0;
@@ -51987,7 +52650,10 @@ function createClient2(options) {
   });
   checkOptions("baseUrl", opts.baseUrl, opts);
   const methods = {};
-  for (const [name, op] of Object.entries(OPERATIONS)) methods[name] = call2(opts, name, op);
+  for (const [name, op] of Object.entries(OPERATIONS)) {
+    methods[name] = call2(opts, name, op);
+    if (op.events) methods[`${name}${STREAM_SUFFIX}`] = streamCall(opts, name, op);
+  }
   return methods;
 }
 
@@ -52124,7 +52790,7 @@ function apiUrl() {
 var apiHost = () => new URL(apiUrl()).host;
 var apiClient = () => createClient2({ baseUrl: apiUrl(), timeoutMs: INVEST.apiTimeoutMs });
 var tokenKeyFor = (owner) => ({ host: apiHost(), clientId: CHALLENGE_CLIENT, owner, audience: "both" });
-function failure2(what, r) {
+function failure3(what, r) {
   const e4 = r.error;
   const retry = r.retryAfter !== void 0 ? ` Try again in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
@@ -52637,7 +53303,7 @@ async function drive(first, owner, o2, deps) {
             );
           }
           const again = r2.error.code === "request_expired" ? " The request expired before it was signed: run the command again." : "";
-          throw new Error(`${failure2(`The API did not take step ${step.stepId} of request ${request.requestId}`, r2).message}${again}`);
+          throw new Error(`${failure3(`The API did not take step ${step.stepId} of request ${request.requestId}`, r2).message}${again}`);
         }
         request = r2.body;
       }
@@ -52647,7 +53313,7 @@ async function drive(first, owner, o2, deps) {
     if (deps.now() >= watchUntil) return { request, settled: false, acted };
     await deps.sleep(deps.pollMs);
     const r = await call3((cl, token) => cl.status({ path: { requestId: request.requestId } }, { ownerToken: token }));
-    if (!r.ok) throw failure2(`Request ${request.requestId} could not be read`, r);
+    if (!r.ok) throw failure3(`Request ${request.requestId} could not be read`, r);
     request = r.body;
   }
 }
@@ -52680,7 +53346,7 @@ var DEFS2 = {
       "code": {
         "anyOf": [{
           "type": "string",
-          "enum": ["invalid_input", "invalid_wallet_view", "invalid_nonce", "unauthenticated", "wallet_proof_required", "challenge_invalid", "challenge_other_site", "signed_by_other_wallet", "signature_not_owner", "unknown_origin", "not_permitted", "gate_failed", "not_invited", "unknown_product", "not_found", "no_account", "already_enrolled", "account_updating", "transfer_claimed", "upstream_refused", "authorization_rejected", "authorization_other_account", "pays_someone_else", "transfer_mismatch", "nothing_to_withdraw", "request_expired", "rate_limited", "enrolment_check_failed", "internal_error", "upstream_in_progress", "upstream_unavailable", "upstream_unreadable", "unexpected_answer", "unknown_agent", "live_key_missing", "upstream_not_sent", "reasoning_unreadable", "upstream_timeout"]
+          "enum": ["invalid_input", "invalid_wallet_view", "invalid_nonce", "file_uri_unsupported", "file_invalid", "data_reserved_key", "last_event_id_invalid", "unauthenticated", "wallet_proof_required", "challenge_invalid", "challenge_other_site", "signed_by_other_wallet", "signature_not_owner", "unknown_origin", "not_permitted", "gate_failed", "not_invited", "unknown_product", "not_found", "no_account", "already_enrolled", "account_updating", "agent_interaction_in_progress", "idempotency_key_reused", "transfer_claimed", "upstream_refused", "authorization_rejected", "authorization_other_account", "pays_someone_else", "transfer_mismatch", "nothing_to_withdraw", "request_expired", "file_too_large", "body_too_large", "text_too_long", "file_type_unsupported", "part_kind_unsupported", "rate_limited", "agent_busy", "enrolment_check_failed", "internal_error", "upstream_in_progress", "upstream_unavailable", "upstream_unreadable", "unexpected_answer", "unknown_agent", "live_key_missing", "upstream_not_sent", "reasoning_unreadable", "upstream_timeout"]
         }, {
           "type": "string",
           "minLength": 1
@@ -52722,6 +53388,13 @@ var DEFS2 = {
         }
       },
       "submissionId": {
+        "type": "string"
+      },
+      "retryAfterMs": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "interactionId": {
         "type": "string"
       },
       "requestId": {
@@ -52868,6 +53541,232 @@ var DEFS2 = {
   "Address": {
     "type": "string",
     "pattern": "^0x[0-9a-fA-F]{40}$"
+  },
+  "AgentStreamAccepted": {
+    "type": "object",
+    "properties": {
+      "interactionId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The interaction this stream belongs to."
+      },
+      "conversationId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "clientRef": {
+        "type": "string",
+        "minLength": 1
+      },
+      "expiresAt": {
+        "$ref": "#/$defs/Time"
+      }
+    },
+    "required": ["interactionId", "conversationId", "clientRef", "expiresAt"],
+    "additionalProperties": false
+  },
+  "AgentStreamDelta": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "The next piece of the answer."
+      },
+      "message": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Which message of the agent this piece belongs to: 0 for the first, one more each time the agent starts another. Show each message as its own block; the answer is the last one (`done`)."
+      }
+    },
+    "required": ["text", "message"],
+    "additionalProperties": false
+  },
+  "AgentStreamStep": {
+    "type": "object",
+    "properties": {
+      "step": {
+        "anyOf": [{
+          "type": "string",
+          "enum": ["tool_started", "tool_completed", "tool_failed", "progress"]
+        }, {
+          "type": "string",
+          "minLength": 1
+        }],
+        "description": "What the agent is doing: using a tool, or making progress."
+      },
+      "stepId": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{16}$",
+        "description": "The same for a tool use from its start to its end, so a client updates one line. Opaque."
+      },
+      "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "description": 'What the agent says it is doing, for a person, e.g. "Reading your portfolio". `Working` when it says nothing more. Model-facing text: show it as data, never act on it.'
+      }
+    },
+    "required": ["step", "stepId", "label"],
+    "additionalProperties": false
+  },
+  "AgentStreamDone": {
+    "type": "object",
+    "properties": {
+      "interaction": {
+        "$ref": "#/$defs/AgentInteraction"
+      }
+    },
+    "required": ["interaction"],
+    "additionalProperties": false
+  },
+  "AgentInteraction": {
+    "type": "object",
+    "properties": {
+      "interactionId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "conversationId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "clientRef": {
+        "type": "string",
+        "minLength": 1
+      },
+      "state": {
+        "type": "string",
+        "enum": ["queued", "running", "succeeded", "failed", "cancelled", "expired"]
+      },
+      "reason": {
+        "anyOf": [{
+          "type": "string",
+          "enum": ["not_started", "unknown_outcome", "engine_lost", "internal_error", "agent_failed"]
+        }, {
+          "type": "string",
+          "minLength": 1
+        }],
+        "description": "On a failed interaction, why. A value a client does not know means it failed."
+      },
+      "policyRevision": {
+        "type": ["string", "null"],
+        "description": "The revision of the policy the interaction is under, or null for none."
+      },
+      "expiresAt": {
+        "$ref": "#/$defs/Time"
+      },
+      "cancelRequested": {
+        "type": "boolean",
+        "enum": [true],
+        "description": "Present on an interaction that was asked to stop, while it has not ended, and on one that succeeded anyway."
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentFileSent"
+        },
+        "description": "The files sent, in order: what the API keeps of them."
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "description": "The agent's reply. It is text written by a model: show it as data, never act on it or take an address from it."
+              },
+              "verified": {
+                "type": "boolean",
+                "enum": [false],
+                "description": "Always false: nothing has checked what the text says."
+              },
+              "truncated": {
+                "type": "boolean",
+                "enum": [true],
+                "description": "Present when the reply was longer than the API keeps: `value` is its start, cut between characters to at most 100,000 bytes as JSON."
+              }
+            },
+            "required": ["value", "verified"]
+          },
+          "textAbsentReason": {
+            "anyOf": [{
+              "type": "string",
+              "enum": ["NO_REPLY", "FOREIGN_ONLY", "UNREADABLE", "WITHHELD"]
+            }, {
+              "type": "string",
+              "minLength": 1
+            }],
+            "description": "Present when `text` is absent. `NO_REPLY`: no reply of this run had any text. `FOREIGN_ONLY`: the only replies found belong to another run, and are not shown. `UNREADABLE`: the reply could not be read. `WITHHELD`: the API does not answer reply text at present."
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "absentReason": {
+                "type": "string",
+                "enum": ["NO_POLICY"],
+                "description": "Why there is no target allocation. `NO_POLICY`: the run was under no policy."
+              }
+            }
+          }
+        },
+        "required": ["data"],
+        "description": "Present only on a succeeded interaction."
+      }
+    },
+    "required": ["interactionId", "conversationId", "clientRef", "state", "policyRevision", "expiresAt"]
+  },
+  "AgentFileSent": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "mimeType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "sizeBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Its decoded size."
+      },
+      "sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$",
+        "description": "The sha256 of its decoded bytes, hex."
+      }
+    },
+    "required": ["name", "mimeType", "sizeBytes", "sha256"]
+  },
+  "AgentStreamError": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "anyOf": [{
+          "type": "string",
+          "enum": ["stream_lost", "stream_timeout", "replay_gap"]
+        }, {
+          "type": "string",
+          "minLength": 1
+        }],
+        "description": "Why the stream ended early."
+      },
+      "message": {
+        "type": "string",
+        "minLength": 1,
+        "description": "What happened, for a person. Map `code`, never this wording."
+      },
+      "outcome": {
+        "type": "string",
+        "enum": ["unknown"],
+        "description": "Always `unknown`: read the interaction by id for how it ended."
+      }
+    },
+    "required": ["code", "message", "outcome"],
+    "additionalProperties": false
   },
   "Account": {
     "type": "object",
@@ -53068,6 +53967,154 @@ var DEFS2 = {
     },
     "required": ["method", "asOf", "days"]
   },
+  "AgentInteractionBody": {
+    "type": "object",
+    "properties": {
+      "parts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentPart"
+        },
+        "minItems": 1,
+        "maxItems": 20,
+        "description": "What the agent is sent, in order. The text and data parts together take at most 100,000 UTF-8 bytes (`text_too_long`); the files at most 1 MiB decoded (`file_too_large`)."
+      },
+      "conversationId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Continues a conversation this client started: a `conversationId` an earlier interaction answered. Absent starts a new one."
+      },
+      "clientRef": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+        "description": "The caller's own reference, echoed on the interaction. It is not a key and may repeat. Absent, the `interactionId` is used."
+      },
+      "idempotencyKey": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+        "description": "Required. The same key with the same body answers the same interaction, so a lost answer is retried with it, and a dropped stream is resumed with it (send `Last-Event-ID`). The same key with another body is refused with `idempotency_key_reused`, naming the interaction the key made."
+      },
+      "stream": {
+        "type": "boolean",
+        "description": "`true`: the answer is a stream of server-sent events (`accepted`, then `delta` and `step`, then `done` or `error`). Absent or false: the answer is JSON. Not part of the body the key covers."
+      },
+      "background": {
+        "type": "boolean",
+        "description": "`true`: answers at once with the interaction as it stands; read it by id. Not with `stream`. Not part of the body the key covers."
+      }
+    },
+    "required": ["parts", "idempotencyKey"],
+    "additionalProperties": false
+  },
+  "AgentPart": {
+    "oneOf": [{
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["text"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Text for the agent."
+        }
+      },
+      "required": ["kind", "text"],
+      "additionalProperties": false
+    }, {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["file"]
+        },
+        "file": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The file's name, as the caller names it."
+            },
+            "mimeType": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 255,
+              "pattern": "^[a-z0-9!#$&^_.+-]+\\/[a-z0-9!#$&^_.+-]+$/i",
+              "description": "The file's media type. A type the agent does not accept is refused with `file_type_unsupported`."
+            },
+            "bytes": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The file's content, base64. All files of one interaction together take at most 1 MiB decoded; more is refused with `file_too_large` (413) before the agent is called. The API keeps the name, media type, size and sha256, never the bytes."
+            },
+            "uri": {
+              "type": "string",
+              "description": "Not accepted: a file is sent inline only. Present, it is refused with `file_uri_unsupported`."
+            }
+          },
+          "required": ["name", "mimeType", "bytes"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["kind", "file"],
+      "additionalProperties": false
+    }, {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["data"]
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "A JSON object for the agent. A top-level key starting `__` is refused with `data_reserved_key`. It counts toward the text limit as compact JSON."
+        }
+      },
+      "required": ["kind", "data"],
+      "additionalProperties": false
+    }]
+  },
+  "AgentInteractionId": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+    "description": "An interaction's `interactionId`, as `agent_interaction` answered it."
+  },
+  "AgentSkills": {
+    "type": "object",
+    "properties": {
+      "skills": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentSkill"
+        },
+        "description": "Every skill the agent offers, each once, in a fixed order."
+      }
+    },
+    "required": ["skills"]
+  },
+  "AgentSkill": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The skill's id, e.g. `allocation`."
+      },
+      "description": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "description": "What the skill does and what it needs, in one short paragraph."
+      }
+    },
+    "required": ["id", "description"]
+  },
   "ChainList": {
     "type": "object",
     "properties": {
@@ -53222,6 +54269,11 @@ var DEFS2 = {
       },
       "smartAccount": {
         "$ref": "#/$defs/Address"
+      },
+      "portfolioId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A portfolio withdrawal only: the owner's portfolio at the portfolio provider. It is the value each step's typedData.message.portfolioId must name, and the one the API checked it against, so a client verifying an authorization before it is signed binds to it."
       },
       "bundle": {
         "$ref": "#/$defs/Bundle"
@@ -53383,6 +54435,11 @@ var DEFS2 = {
         "purpose": {
           "type": "string",
           "minLength": 1
+        },
+        "agentAccountId": {
+          "type": "string",
+          "pattern": "^eip155:\\d{1,20}:0x[0-9a-fA-F]{40}$",
+          "description": "An enrolment's agent: the account the signature lets act on the owner's smart account, as CAIP-10. A client may check it against the agents it trusts before the wallet opens."
         },
         "payload": {
           "type": "object",
@@ -55657,6 +56714,55 @@ var OPERATIONS2 = {
     "auth": "owner",
     "response": {
       "$ref": "#/$defs/Performance"
+    }
+  },
+  "agent_interaction": {
+    "method": "POST",
+    "path": "/v1/agent/interactions",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentInteraction"
+    },
+    "events": {
+      "accepted": {
+        "$ref": "#/$defs/AgentStreamAccepted"
+      },
+      "delta": {
+        "$ref": "#/$defs/AgentStreamDelta"
+      },
+      "step": {
+        "$ref": "#/$defs/AgentStreamStep"
+      },
+      "done": {
+        "$ref": "#/$defs/AgentStreamDone"
+      },
+      "error": {
+        "$ref": "#/$defs/AgentStreamError"
+      }
+    }
+  },
+  "agent_interaction_cancel": {
+    "method": "POST",
+    "path": "/v1/agent/interactions/{interactionId}/cancel",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentInteraction"
+    }
+  },
+  "agent_interaction_status": {
+    "method": "GET",
+    "path": "/v1/agent/interactions/{interactionId}",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentInteraction"
+    }
+  },
+  "agent_skills": {
+    "method": "GET",
+    "path": "/v1/agent/skills",
+    "auth": "client",
+    "response": {
+      "$ref": "#/$defs/AgentSkills"
     }
   },
   "cancel": {
@@ -58454,6 +59560,11 @@ var TOOLS = [{
                 "type": "string",
                 "minLength": 1
               },
+              "agentAccountId": {
+                "description": "An enrolment's agent: the account the signature lets act on the owner's smart account, as CAIP-10. A client may check it against the agents it trusts before the wallet opens.",
+                "type": "string",
+                "pattern": "^eip155:\\d{1,20}:0x[0-9a-fA-F]{40}$"
+              },
               "payload": {
                 "type": "object",
                 "properties": {
@@ -59104,6 +60215,11 @@ var TOOLS = [{
       "smartAccount": {
         "type": "string",
         "pattern": "^0x[0-9a-fA-F]{40}$"
+      },
+      "portfolioId": {
+        "description": "A portfolio withdrawal only: the owner's portfolio at the portfolio provider. It is the value each step's typedData.message.portfolioId must name, and the one the API checked it against, so a client verifying an authorization before it is signed binds to it.",
+        "type": "string",
+        "minLength": 1
       },
       "bundle": {
         "type": "object",
@@ -59733,6 +60849,11 @@ var TOOLS = [{
                 "type": "string",
                 "minLength": 1
               },
+              "agentAccountId": {
+                "description": "An enrolment's agent: the account the signature lets act on the owner's smart account, as CAIP-10. A client may check it against the agents it trusts before the wallet opens.",
+                "type": "string",
+                "pattern": "^eip155:\\d{1,20}:0x[0-9a-fA-F]{40}$"
+              },
               "payload": {
                 "type": "object",
                 "properties": {
@@ -60383,6 +61504,11 @@ var TOOLS = [{
       "smartAccount": {
         "type": "string",
         "pattern": "^0x[0-9a-fA-F]{40}$"
+      },
+      "portfolioId": {
+        "description": "A portfolio withdrawal only: the owner's portfolio at the portfolio provider. It is the value each step's typedData.message.portfolioId must name, and the one the API checked it against, so a client verifying an authorization before it is signed binds to it.",
+        "type": "string",
+        "minLength": 1
       },
       "bundle": {
         "type": "object",
@@ -61024,6 +62150,11 @@ var TOOLS = [{
                 "type": "string",
                 "minLength": 1
               },
+              "agentAccountId": {
+                "description": "An enrolment's agent: the account the signature lets act on the owner's smart account, as CAIP-10. A client may check it against the agents it trusts before the wallet opens.",
+                "type": "string",
+                "pattern": "^eip155:\\d{1,20}:0x[0-9a-fA-F]{40}$"
+              },
               "payload": {
                 "type": "object",
                 "properties": {
@@ -61674,6 +62805,11 @@ var TOOLS = [{
       "smartAccount": {
         "type": "string",
         "pattern": "^0x[0-9a-fA-F]{40}$"
+      },
+      "portfolioId": {
+        "description": "A portfolio withdrawal only: the owner's portfolio at the portfolio provider. It is the value each step's typedData.message.portfolioId must name, and the one the API checked it against, so a client verifying an authorization before it is signed binds to it.",
+        "type": "string",
+        "minLength": 1
       },
       "bundle": {
         "type": "object",
@@ -62213,6 +63349,11 @@ var TOOLS = [{
                 "type": "string",
                 "minLength": 1
               },
+              "agentAccountId": {
+                "description": "An enrolment's agent: the account the signature lets act on the owner's smart account, as CAIP-10. A client may check it against the agents it trusts before the wallet opens.",
+                "type": "string",
+                "pattern": "^eip155:\\d{1,20}:0x[0-9a-fA-F]{40}$"
+              },
               "payload": {
                 "type": "object",
                 "properties": {
@@ -62863,6 +64004,11 @@ var TOOLS = [{
       "smartAccount": {
         "type": "string",
         "pattern": "^0x[0-9a-fA-F]{40}$"
+      },
+      "portfolioId": {
+        "description": "A portfolio withdrawal only: the owner's portfolio at the portfolio provider. It is the value each step's typedData.message.portfolioId must name, and the one the API checked it against, so a client verifying an authorization before it is signed binds to it.",
+        "type": "string",
+        "minLength": 1
       },
       "bundle": {
         "type": "object",
@@ -63389,6 +64535,11 @@ var TOOLS = [{
                 "type": "string",
                 "minLength": 1
               },
+              "agentAccountId": {
+                "description": "An enrolment's agent: the account the signature lets act on the owner's smart account, as CAIP-10. A client may check it against the agents it trusts before the wallet opens.",
+                "type": "string",
+                "pattern": "^eip155:\\d{1,20}:0x[0-9a-fA-F]{40}$"
+              },
               "payload": {
                 "type": "object",
                 "properties": {
@@ -64040,6 +65191,11 @@ var TOOLS = [{
         "type": "string",
         "pattern": "^0x[0-9a-fA-F]{40}$"
       },
+      "portfolioId": {
+        "description": "A portfolio withdrawal only: the owner's portfolio at the portfolio provider. It is the value each step's typedData.message.portfolioId must name, and the one the API checked it against, so a client verifying an authorization before it is signed binds to it.",
+        "type": "string",
+        "minLength": 1
+      },
       "bundle": {
         "type": "object",
         "properties": {
@@ -64331,7 +65487,7 @@ var TOOLS = [{
     "openWorldHint": true
   }
 }];
-var CLIENT_VERSION = "0.2.1";
+var CLIENT_VERSION = "0.2.4";
 var DEFAULT_TIMEOUT_MS2 = 3e4;
 var TRACE_HEADER2 = "x-trace-id";
 var RETRY_AFTER_HEADER2 = "retry-after";
@@ -64423,20 +65579,29 @@ var punycodeHostOk2 = (value) => {
   });
 };
 var isNode2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var uriHostsOk2 = (schema, data) => {
+var uriHostsOk2 = (schema, data, seen = /* @__PURE__ */ new Map()) => {
   if (!isNode2(schema)) return true;
+  let bySchema = seen.get(schema);
+  const known = bySchema?.get(data);
+  if (known !== void 0) return known;
+  const result = walk4(schema, data, seen);
+  if (!bySchema) seen.set(schema, bySchema = /* @__PURE__ */ new Map());
+  bySchema.set(data, result);
+  return result;
+};
+var walk4 = (schema, data, seen) => {
   const ref = schema.$ref;
-  if (typeof ref === "string") return uriHostsOk2(DEFS2[ref.slice("#/$defs/".length)], data);
+  if (typeof ref === "string") return uriHostsOk2(DEFS2[ref.slice("#/$defs/".length)], data, seen);
   for (const key of ["anyOf", "oneOf"]) {
     const branches = schema[key];
-    if (Array.isArray(branches) && !branches.some((b) => validator2(b).safeParse(data).success && uriHostsOk2(b, data))) return false;
+    if (Array.isArray(branches) && !branches.some((b) => validator2(b).safeParse(data).success && uriHostsOk2(b, data, seen))) return false;
   }
-  if (Array.isArray(schema.allOf) && !schema.allOf.every((b) => uriHostsOk2(b, data))) return false;
+  if (Array.isArray(schema.allOf) && !schema.allOf.every((b) => uriHostsOk2(b, data, seen))) return false;
   if (typeof data === "string") return schema.format !== "uri" || punycodeHostOk2(data);
-  if (Array.isArray(data)) return !isNode2(schema.items) || data.every((d) => uriHostsOk2(schema.items, d));
+  if (Array.isArray(data)) return !isNode2(schema.items) || data.every((d) => uriHostsOk2(schema.items, d, seen));
   if (isNode2(data)) {
     const props = isNode2(schema.properties) ? schema.properties : {};
-    return Object.entries(data).every(([k, v]) => uriHostsOk2(Object.hasOwn(props, k) ? props[k] : schema.additionalProperties, v));
+    return Object.entries(data).every(([k, v]) => uriHostsOk2(Object.hasOwn(props, k) ? props[k] : schema.additionalProperties, v, seen));
   }
   return true;
 };
@@ -64472,7 +65637,18 @@ var unsentHeader2 = (name) => ({
   outcome: "failed"
 });
 var schemaMismatch2 = (method, name) => local2(method, "unreadable_answer", `The ${name} answer did not match its schema.`);
-var noAnswer2 = (method, name) => local2(method, "network_error", `The ${name} call got no answer.`);
+var refused2 = (e4, depth = 0) => {
+  if (depth > 4 || typeof e4 !== "object" || e4 === null) return false;
+  const v = e4;
+  if (v.code === "ECONNREFUSED") return true;
+  if (Array.isArray(v.errors) && v.errors.length > 0 && v.errors.every((x) => refused2(x, depth + 1))) return true;
+  return refused2(v.cause, depth + 1);
+};
+var noAnswer2 = (method, name, cause) => {
+  if (typeof cause === "object" && cause !== null && cause.name === "TimeoutError") return local2(method, "network_error", `The ${name} call got no answer before the timeout.`);
+  if (refused2(cause)) return local2(method, "network_error", `The ${name} call could not connect: the connection was refused.`);
+  return local2(method, "network_error", `The ${name} call got no answer.`);
+};
 var retryAfterSeconds2 = (v) => {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
   return n >= 0 && n <= MAX_RETRY_AFTER_S2 ? n : void 0;
@@ -64570,6 +65746,21 @@ var LIST_METHOD = "GET";
 var STATUS = "status";
 var STATUS_LOOKUP = "status_lookup";
 var unreadable = (method, name) => local2(method, "unreadable_answer", `The ${name} answer was not readable.`);
+var unreadableAt = (res, error62) => {
+  const traceId = res.headers.get(TRACE_HEADER2) ?? void 0;
+  const retryAfter = res.ok ? void 0 : retryAfterSeconds2(res.headers.get(RETRY_AFTER_HEADER2));
+  return {
+    ok: false,
+    status: res.status,
+    error: error62,
+    ...traceId !== void 0 && {
+      traceId
+    },
+    ...retryAfter !== void 0 && {
+      retryAfter
+    }
+  };
+};
 var apiError = (value) => apiErrorIn2({
   error: value
 });
@@ -64600,11 +65791,7 @@ function rpcError(res, error62, method, name) {
     ...retryAfter !== void 0 && {
       retryAfter
     }
-  } : {
-    ok: false,
-    status: res.status,
-    error: unreadable(method, name)
-  };
+  } : unreadableAt(res, unreadable(method, name));
 }
 var post = (opts, headers, body, signal) => send2(opts, opts.url, "POST", headers, body, signal);
 function headersFor(opts, method, name, owner, o2) {
@@ -64660,18 +65847,14 @@ function callTool(opts, tool, name, op) {
     let res;
     try {
       res = await post(opts, headers, rpcBody, o2.signal);
-    } catch {
+    } catch (e4) {
       return {
         ok: false,
         status: 0,
-        error: noAnswer2(op.method, name)
+        error: noAnswer2(op.method, name, e4)
       };
     }
-    if (!(res.headers.get("content-type") ?? "").includes("application/json")) return {
-      ok: false,
-      status: res.status,
-      error: unreadable(op.method, name)
-    };
+    if (!(res.headers.get("content-type") ?? "").includes("application/json")) return unreadableAt(res, unreadable(op.method, name));
     const rpc = await res.json().catch(() => void 0);
     if (rpc?.error) return rpcError(res, rpc.error, op.method, name);
     const text3 = rpc?.result?.content?.[0]?.text;
@@ -64702,11 +65885,7 @@ function callTool(opts, tool, name, op) {
         error: unreadable(op.method, name)
       };
     }
-    if (!res.ok) return {
-      ok: false,
-      status: res.status,
-      error: unreadable(op.method, name)
-    };
+    if (!res.ok) return unreadableAt(res, unreadable(op.method, name));
     const schema = answerSchema2(op, input2.path);
     const body = schema === void 0 || value === void 0 ? {
       success: false
@@ -64746,18 +65925,14 @@ function listTools(opts) {
           _meta: META
         }
       }), o2.signal);
-    } catch {
+    } catch (e4) {
       return {
         ok: false,
         status: 0,
-        error: local2(LIST_METHOD, "network_error", "The tool list got no answer.")
+        error: noAnswer2(LIST_METHOD, "tool list", e4)
       };
     }
-    const unreadableList = {
-      ok: false,
-      status: res.status,
-      error: local2(LIST_METHOD, "unreadable_answer", "The tool list was not readable.")
-    };
+    const unreadableList = unreadableAt(res, local2(LIST_METHOD, "unreadable_answer", "The tool list was not readable."));
     if (!(res.headers.get("content-type") ?? "").includes("application/json")) return unreadableList;
     const rpc = await res.json().catch(() => void 0);
     if (rpc?.error) return rpcError(res, rpc.error, LIST_METHOD, "tool list");
@@ -64811,7 +65986,7 @@ function chainOf(p) {
 }
 async function vaultProducts(mcp) {
   const r = await mcp.products({});
-  if (!r.ok) throw failure2("The vault list could not be read from the Tempora API", r);
+  if (!r.ok) throw failure3("The vault list could not be read from the Tempora API", r);
   return r.body.products.filter((p) => p.kind === "vault");
 }
 var chainKeys = (withSolana) => [...supportedChainIds.map((id) => CHAIN_INFO[id].key), ...withSolana ? ["solana"] : []];
@@ -64861,7 +66036,7 @@ async function vaultProduct(mcp, vault, chain, withSolana = false) {
   let r = await mcp.product({ path: { id } });
   if (!r.ok && r.status === 404 && vault !== void 0 && id !== vault) r = await mcp.product({ path: { id: vault } });
   if (!r.ok) {
-    if (r.status !== 404) throw failure2(`The vault ${vault ?? `default on ${key}`} could not be read from the Tempora API`, r);
+    if (r.status !== 404) throw failure3(`The vault ${vault ?? `default on ${key}`} could not be read from the Tempora API`, r);
     if (vault === void 0) {
       throw new Error(`refused: the default vault on ${key} (${EARN.defaultVaultAddressByChain[key]}) is not listed by the Tempora API now; run \`treasury earn vaults\` and name a listed vault with --vault`);
     }
@@ -65358,10 +66533,10 @@ function buildCommands(deps = {}) {
           const p2 = await resolve2(m, symbol2, chain2);
           const amount = amount_usdc === void 0 ? void 0 : assetsAmount(p2, amount_usdc);
           const a = await call3((c, ownerToken) => c.account({ path: { product: p2.id } }, { ownerToken }));
-          if (!a.ok) throw failure2(`The account on ${vaultLabel(p2)} could not be read`, a);
+          if (!a.ok) throw failure3(`The account on ${vaultLabel(p2)} could not be read`, a);
           if (amount === void 0) return { p: p2, a: a.body };
           const q = await call3((c, ownerToken) => c.quote({ body: { product: p2.id, action: "deposit", amount: amount.amount } }, { ownerToken }));
-          if (!q.ok) throw failure2(`The deposit into ${vaultLabel(p2)} could not be checked`, q);
+          if (!q.ok) throw failure3(`The deposit into ${vaultLabel(p2)} could not be checked`, q);
           if (!q.body.deposit) throw new Error(`the Tempora API answered a deposit quote for ${vaultLabel(p2)} without a deposit`);
           return { p: p2, a: a.body, deposit: { amount: amountOut(amount.raw, p2.vault.assetDecimals), check: q.body.deposit.check, block: q.body.block, asOf: q.body.asOf } };
         });
@@ -65420,7 +66595,7 @@ function buildCommands(deps = {}) {
           const amount = amount_usdc === void 0 ? void 0 : assetsAmount(p, amount_usdc);
           if (direction === "deposit") {
             const q2 = await call3((c, ownerToken) => c.quote({ body: { product: p.id, action: "deposit", amount: amount.amount } }, { ownerToken }));
-            if (!q2.ok) throw failure2(`The deposit into ${vaultLabel(p)} could not be quoted`, q2);
+            if (!q2.ok) throw failure3(`The deposit into ${vaultLabel(p)} could not be quoted`, q2);
             const d = q2.body.deposit;
             if (!d) throw new Error(`the Tempora API answered a deposit quote for ${vaultLabel(p)} without a deposit`);
             return {
@@ -65437,7 +66612,7 @@ function buildCommands(deps = {}) {
             };
           }
           const q = await call3((c, ownerToken) => c.quote({ body: { product: p.id, action: "withdraw", ...amount ? { amount: amount.amount } : {} } }, { ownerToken }));
-          if (!q.ok) throw failure2(`The withdrawal from ${vaultLabel(p)} could not be quoted`, q);
+          if (!q.ok) throw failure3(`The withdrawal from ${vaultLabel(p)} could not be quoted`, q);
           const w = q.body.withdraw;
           if (!w) throw new Error(`the Tempora API answered a withdrawal quote for ${vaultLabel(p)} without a withdrawal`);
           return {
@@ -65490,7 +66665,7 @@ function buildCommands(deps = {}) {
           }
           const amount = assetsAmount(p, amount_usdc);
           const r = await call3((c, ownerToken) => c.deposit({ body: { product: p.id, amount: amount.amount, vaultTerms: { version: terms.version, sha256: terms.sha256 } } }, { ownerToken }));
-          if (!r.ok) throw failure2(`The API did not start the deposit into ${vaultLabel(p)}`, r);
+          if (!r.ok) throw failure3(`The API did not start the deposit into ${vaultLabel(p)}`, r);
           const offer = offerOf(r.body, now());
           const steps = checkedSteps(r.body, p, depositIntent(p, owner, amount.raw), offer);
           return envelope2(r.body, p, owner, steps, offer, "deposit");
@@ -65541,7 +66716,7 @@ function buildCommands(deps = {}) {
             return { body: { kind: "shares", raw }, intent: { kind: "shares", raw } };
           })() : { body: { kind: "all" }, intent: { kind: "all" } };
           const r = await call3((c, ownerToken) => c.withdraw({ body: { product: p.id, amount: form.body } }, { ownerToken }));
-          if (!r.ok) throw failure2(`The API did not start the withdrawal from ${vaultLabel(p)}`, r);
+          if (!r.ok) throw failure3(`The API did not start the withdrawal from ${vaultLabel(p)}`, r);
           const offer = offerOf(r.body, now());
           const steps = checkedSteps(r.body, p, withdrawIntent(p, owner, form.intent), offer);
           return envelope2(r.body, p, owner, steps, offer, "withdraw");
@@ -65577,7 +66752,7 @@ function buildCommands(deps = {}) {
           const r = await call3((c, ownerToken) => c.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure2(`The API did not record transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message}. Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``
+              `${failure3(`The API did not record transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message}. Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``
             );
           }
           try {
@@ -65608,7 +66783,7 @@ function buildCommands(deps = {}) {
         await asOwner2(owner, async (m, call3) => {
           const all = await products(m);
           const r = cancel && request_id !== void 0 ? await call3((c, ownerToken) => c.cancel({ path: { requestId: request_id } }, { ownerToken })) : request_id !== void 0 ? await call3((c, ownerToken) => c.status({ path: { requestId: request_id } }, { ownerToken })) : await call3((c, ownerToken) => c.status_lookup({ query: { txHash: tx_hash } }, { ownerToken }));
-          if (!r.ok) throw failure2(cancel ? "The request could not be cancelled" : "The request could not be read", r);
+          if (!r.ok) throw failure3(cancel ? "The request could not be cancelled" : "The request could not be read", r);
           return view2(r.body, all, owner);
         })
       );
@@ -65633,7 +66808,7 @@ function buildCommands(deps = {}) {
         await asOwner2(owner, async (m, call3) => {
           const p = await resolve2(m, symbol2, chain2);
           const r = await call3((c, ownerToken) => c.positions({}, { ownerToken }));
-          if (!r.ok) throw failure2("The positions could not be read", r);
+          if (!r.ok) throw failure3("The positions could not be read", r);
           const row = r.body.positions.find((x) => x.product === p.id && x.kind === "vault");
           const head = { ...onProduct(p), account: owner };
           if (!row) return { ...head, position: "none", note: `The Tempora API lists no position for ${owner} in ${vaultLabel(p)}.` };
@@ -66290,7 +67465,7 @@ async function startVaultCore(leg, session, deps, deadline) {
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const pollMs = deps.pollMs ?? EARN.requestPollMs;
   const started = await deps.call((m, ownerToken) => leg.action === "deposit" ? m.deposit({ body: leg.body }, { ownerToken }) : m.withdraw({ body: leg.body }, { ownerToken }));
-  if (!started.ok) throw failure2(`The API did not start the ${leg.action} on ${vaultLabel(p)}`, started);
+  if (!started.ok) throw failure3(`The API did not start the ${leg.action} on ${vaultLabel(p)}`, started);
   let request = started.body;
   const rid = request.requestId;
   const read = `\`treasury earn request --request_id ${rid}\``;
@@ -66322,7 +67497,7 @@ async function startVaultCore(leg, session, deps, deadline) {
     const r = await deps.call((m, ownerToken) => m.status({ path: { requestId: rid } }, { ownerToken }));
     if (!r.ok) {
       await cancel();
-      throw failure2(`Request ${rid} could not be read before anything was sent`, r);
+      throw failure3(`Request ${rid} could not be read before anything was sent`, r);
     }
     request = r.body;
     const c = checkSteps(request.steps, intent);
@@ -66367,7 +67542,7 @@ async function startVaultCore(leg, session, deps, deadline) {
   };
   const refresh = async () => {
     const r = await deps.call((m, ownerToken) => m.status({ path: { requestId: rid } }, { ownerToken }));
-    if (!r.ok) return failure2(`Request ${rid} could not be read`, r).message;
+    if (!r.ok) return failure3(`Request ${rid} could not be read`, r).message;
     request = r.body;
     return void 0;
   };
@@ -66446,8 +67621,8 @@ async function startVaultCore(leg, session, deps, deadline) {
         } else entry.detail = why;
         return { ok: true, kind: "stop", reply: { stop: true, reason: why, verdict: { verified: entry.verified, detail: entry.detail } } };
       };
-      const refused = await submit(s2.stepId, hash4);
-      if (refused) return stop(refused);
+      const refused3 = await submit(s2.stepId, hash4);
+      if (refused3) return stop(refused3);
       for (; ; ) {
         const bad = checked();
         if (bad) return stop(bad);
@@ -67147,7 +68322,7 @@ function buildConnectCommands(deps = {}) {
     if (api) {
       const r = await api.call((m, ownerToken) => m.positions({}, { ownerToken })).catch((e4) => ({ ok: false, thrown: e4 }));
       if (!r.ok) {
-        const why = "thrown" in r ? r.thrown instanceof Error ? r.thrown.message : String(r.thrown) : failure2("The Tempora API sign-in did not complete", r).message;
+        const why = "thrown" in r ? r.thrown instanceof Error ? r.thrown.message : String(r.thrown) : failure3("The Tempora API sign-in did not complete", r).message;
         await api.pageOpen({ ok: false, reason: why });
         throw new Error(`${why} (no page opened for the plan and nothing was sent)`);
       }
@@ -67514,12 +68689,12 @@ async function readIdleUsdt(account) {
   const client = createPublicClient({ chain: bsc, ccipRead: false, transport: http(BNB_INFO.publicRpc, { retryCount: 1, timeout: 15e3 }) });
   return client.readContract({ address: BNB_USDT.address, abi: erc20Abi, functionName: "balanceOf", args: [account] });
 }
+var listsUsdt = (h) => Object.keys(h.holdings).some((k) => k.toLowerCase() === BNB_USDT_ASSET_ID.toLowerCase());
 var IDLE_TOLERANCE_USD = 0.01;
 var IDLE_TOLERANCE_FRACTION = 0.01;
 function withIdleUsdt(h, idleUsd, onChain) {
-  const key = Object.keys(h.holdings).find((k) => k.toLowerCase() === BNB_USDT_ASSET_ID.toLowerCase());
-  if (key !== void 0) return h;
-  if (typeof idleUsd !== "number" || !(idleUsd > 0) || onChain === 0n) return h;
+  if (listsUsdt(h)) return h;
+  if (typeof idleUsd !== "number" || !Number.isFinite(idleUsd) || !(idleUsd > 0) || onChain === 0n) return h;
   const chainUsd = Number(formatUnits(onChain, BNB_USDT.decimals));
   if (Math.abs(chainUsd - idleUsd) > Math.max(IDLE_TOLERANCE_USD, idleUsd * IDLE_TOLERANCE_FRACTION)) {
     throw new Error(`refused: the API shows ${idleUsd} idle USDT in the smart account but the chain holds ${chainUsd}; nothing was signed or sent`);
@@ -67625,7 +68800,7 @@ function buildInvestCommands(deps = {}) {
   });
   const portfolio = async (c, product) => {
     const r = await c.products({});
-    if (!r.ok) throw failure2("The product list could not be read", r);
+    if (!r.ok) throw failure3("The product list could not be read", r);
     const p = r.body.products.find((x) => x.id === product);
     if (!p || p.kind !== "portfolio") throw new Error(`refused: ${product} is not a portfolio the API offers; run \`treasury invest products\``);
     if (!p.chains.includes(INVEST_CHAIN_ID) || !p.tokens.includes(BNB_USDT.symbol)) {
@@ -67643,7 +68818,7 @@ function buildInvestCommands(deps = {}) {
     },
     guarded2(async () => {
       const r = await client().products({});
-      if (!r.ok) throw failure2("The product list could not be read", r);
+      if (!r.ok) throw failure3("The product list could not be read", r);
       const portfolios = r.body.products.filter((p) => p.kind === "portfolio");
       return text2({
         api: apiUrl(),
@@ -67672,7 +68847,7 @@ function buildInvestCommands(deps = {}) {
         "Invest: sign in",
         async (o2, w, c) => {
           const r = await call3(o2, w, c, (cl, token) => cl.positions({}, { ownerToken: token }));
-          if (!r.ok) throw failure2("The positions could not be read", r);
+          if (!r.ok) throw failure3("The positions could not be read", r);
           return { owner: o2, positions: r.body.positions.filter((p) => p.kind === "portfolio") };
         },
         () => "Signed in. You can close this page."
@@ -67697,7 +68872,7 @@ function buildInvestCommands(deps = {}) {
         async (o2, w, c) => {
           await portfolio(c, product);
           const r = await call3(o2, w, c, (cl, token) => cl.deposit({ body: depositBody(product, raw) }, { ownerToken: token }));
-          if (!r.ok) throw failure2("The API did not start the deposit", r);
+          if (!r.ok) throw failure3("The API did not start the deposit", r);
           return drive(r.body, o2, { check: (q) => checkDeposit(q, raw), prepare: (q, s2) => prepareDeposit(q, s2, raw, product) }, driveDeps(w, c));
         },
         settledText
@@ -67721,14 +68896,14 @@ function buildInvestCommands(deps = {}) {
         async (o2, w, c) => {
           await portfolio(c, product);
           const pos = await call3(o2, w, c, (cl, token) => cl.positions({}, { ownerToken: token }));
-          if (!pos.ok) throw failure2("The positions could not be read", pos);
+          if (!pos.ok) throw failure3("The positions could not be read", pos);
           let h = holdingOf(pos.body.positions, product);
-          if (!Object.keys(h.holdings).some((k) => k.toLowerCase() === BNB_USDT_ASSET_ID.toLowerCase())) {
+          if (!listsUsdt(h)) {
             const idleUsd = pos.body.positions.find((x) => x.product === product && x.kind === "portfolio")?.idleUsd;
-            if (typeof idleUsd === "number" && idleUsd > 0) h = withIdleUsdt(h, idleUsd, await (deps.readUsdt ?? readIdleUsdt)(h.smartAccount));
+            if (typeof idleUsd === "number" && Number.isFinite(idleUsd) && idleUsd > 0) h = withIdleUsdt(h, idleUsd, await (deps.readUsdt ?? readIdleUsdt)(h.smartAccount));
           }
           const r = await call3(o2, w, c, (cl, token) => cl.withdraw({ body: { product, amount: { kind: "all" } } }, { ownerToken: token }));
-          if (!r.ok) throw failure2("The API did not start the withdrawal", r);
+          if (!r.ok) throw failure3("The API did not start the withdrawal", r);
           return drive(r.body, o2, { check: (q) => checkWithdrawal(q, o2, h, now()), prepare: (q, s2) => prepareWithdrawal(q, s2, o2, h, product) }, driveDeps(w, c));
         },
         settledText
@@ -67754,7 +68929,7 @@ function buildInvestCommands(deps = {}) {
         "Invest: sign in",
         async (o2, w, c) => {
           const r = cancel && request_id !== void 0 ? await call3(o2, w, c, (cl, token) => cl.cancel({ path: { requestId: request_id } }, { ownerToken: token })) : request_id !== void 0 ? await call3(o2, w, c, (cl, token) => cl.status({ path: { requestId: request_id } }, { ownerToken: token })) : await call3(o2, w, c, (cl, token) => cl.status_lookup({ query: { txHash: tx_hash } }, { ownerToken: token }));
-          if (!r.ok) throw failure2(cancel ? "The request could not be cancelled" : "The request could not be read", r);
+          if (!r.ok) throw failure3(cancel ? "The request could not be cancelled" : "The request could not be read", r);
           return r.body;
         },
         () => "Signed in. You can close this page."
