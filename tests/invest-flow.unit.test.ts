@@ -616,6 +616,39 @@ describe("invest balance and invest request", () => {
     expect(log).toContain(`hash:${HASH}`);
   });
 
+  it("request: each form makes its one call, with exactly its input and the owner token, and a refusal names what failed", async () => {
+    const log: Log = [];
+    const seen: string[] = [];
+    const no = () => ({ ok: false, status: 404, error: { code: "not_found", message: "no such request", outcome: "refused" } });
+    const inner = api(log, {
+      status: (i) => (seen.push(`status ${JSON.stringify(i)}`), no()),
+      status_lookup: (i) => (seen.push(`lookup ${JSON.stringify(i)}`), no()),
+      cancel: (i) => (seen.push(`cancel ${JSON.stringify(i)}`), no()),
+    });
+    const tokens: string[] = [];
+    const client = new Proxy(inner, {
+      get: (t, name: string) => async (input: unknown, o?: { ownerToken?: string }) => (tokens.push(`${name}@${o?.ownerToken}`), (t as any)[name](input, o)),
+    });
+    const w = wallet(log, signs);
+    const message = (args: Record<string, unknown>) => run(client, w, "invest_request", args).catch((e: Error) => e.message);
+    expect(await message({ request_id: "req_9" })).toMatch(/^The request could not be read\b/);
+    expect(await message({ tx_hash: HASH })).toMatch(/^The request could not be read\b/);
+    expect(await message({ request_id: "req_9", cancel: true })).toMatch(/^The request could not be cancelled\b/);
+    expect(seen).toEqual([
+      `status {"path":{"requestId":"req_9"}}`,
+      `lookup {"query":{"txHash":"${HASH}"}}`,
+      `cancel {"path":{"requestId":"req_9"}}`,
+    ]);
+    expect(tokens).toEqual(["status@tok", "status_lookup@tok", "cancel@tok"]);
+    // A wrong combination is refused before anything is asked of the API or the wallet.
+    const before = log.length;
+    for (const args of [{}, { request_id: "req_9", tx_hash: HASH }, { tx_hash: HASH, cancel: true }]) {
+      await expect(run(client, w, "invest_request", args)).rejects.toThrow(/exactly one|needs --request_id/);
+    }
+    expect(log.slice(before)).toEqual([]);
+    expect(tokens).toHaveLength(3);
+  });
+
   it("refuses with no connected wallet", async () => {
     rmSync(join(home, "connect-session.json"));
     await expect(run(api([], {}), wallet([], signs), "invest_balance", {})).rejects.toThrow(/no wallet is connected/);
