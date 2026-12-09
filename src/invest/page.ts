@@ -14,7 +14,6 @@ import { connectPorts, privyAppId } from "../connect/config.js";
 import { PAGE_CSP, readPageBundle, shell } from "../connect/page.js";
 import { BNB_INFO } from "./chain.js";
 
-
 /** What the page shows for a step: built by the command from the step's own checked bytes, never from the API's words. */
 export interface StepView {
   title: string;
