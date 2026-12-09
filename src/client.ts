@@ -16,6 +16,9 @@ export function isSupportedChainId(id: number): id is SupportedChainId {
   return id in chains;
 }
 
+/** An EVM address as typed or as the API gives it: `0x` and 40 hex digits, in any case, and nothing around them. */
+export const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
 /**
  * Everything this client knows about a chain besides viem's own definition: the name a tool caller
  * uses for it (`chain: "arbitrum"`), the name shown to an operator, the environment variables that

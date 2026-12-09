@@ -13,10 +13,9 @@ import type { Client, Request, Result } from "@temporalabs/client";
 import { getAddress, type Address, type Hex } from "viem";
 import { INVEST } from "../config/invest.js";
 import { openBrowser } from "../connect/open.js";
-import { asOwner, failure, type MessageSigner } from "./api.js";
+import { asOwner, failure, apiHost, type MessageSigner } from "./api.js";
 import { checkChallenge } from "./challenge.js";
 import { openInvestPage, type Answer, type InvestPage, type StepView, type WalletAsk } from "./page.js";
-import { apiHost } from "./api.js";
 
 /** The states that end a request. */
 export const FINAL_STATES: readonly string[] = ["completed", "partial", "failed", "cancelled"];

@@ -903,6 +903,35 @@ describe("earn request", () => {
     await expect(fails(log, m, "earn_request", { tx_hash: TX, cancel: true })).rejects.toThrow(/--cancel needs --request_id/);
   });
 
+  it("request: each form makes its one call, with exactly its input and the owner token, and a refusal names what failed", async () => {
+    const log: Log = [];
+    const seen: string[] = [];
+    const no = () => refused("not_found", "no such request");
+    const m = mcp(log, {
+      status: (i) => (seen.push(`status ${JSON.stringify(i)}`), no()),
+      status_lookup: (i) => (seen.push(`lookup ${JSON.stringify(i)}`), no()),
+      cancel: (i) => (seen.push(`cancel ${JSON.stringify(i)}`), no()),
+    });
+    const read = await fails(log, m, "earn_request", { request_id: "req_9" }).catch((e: Error) => e.message);
+    const lookup = await fails(log, m, "earn_request", { tx_hash: TX }).catch((e: Error) => e.message);
+    const cancel = await fails(log, m, "earn_request", { request_id: "req_9", cancel: true }).catch((e: Error) => e.message);
+    expect(read).toMatch(/^The request could not be read\b/);
+    expect(lookup).toMatch(/^The request could not be read\b/);
+    expect(cancel).toMatch(/^The request could not be cancelled\b/);
+    expect(seen).toEqual([
+      `status {"path":{"requestId":"req_9"}}`,
+      `lookup {"query":{"txHash":"${TX}"}}`,
+      `cancel {"path":{"requestId":"req_9"}}`,
+    ]);
+    expect(log.filter((l) => /^mcp:(status|status_lookup|cancel)\b/.test(l))).toEqual(["mcp:status@tok", "mcp:status_lookup@tok", "mcp:cancel@tok"]);
+    // A wrong combination is refused before anything is asked of the API or the wallet.
+    const before = log.length;
+    for (const args of [{}, { request_id: "req_9", tx_hash: TX }, { tx_hash: TX, cancel: true }]) {
+      await expect(fails(log, m, "earn_request", args)).rejects.toThrow(/exactly one|--cancel needs/);
+    }
+    expect(log.slice(before)).toEqual([]);
+  });
+
   it("a request for anything but a listed vault is shown with its states only, never with anything to send", async () => {
     const log: Log = [];
     // Steps and an amount that WOULD pass the check for the Base vault: only the product it names keeps them unshown.

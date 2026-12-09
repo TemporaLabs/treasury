@@ -13,6 +13,7 @@
  */
 import { checkPortfolioDeposit, type Request } from "@temporalabs/client";
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem";
+import { EVM_ADDRESS } from "../client.js";
 import { BNB_INFO, BNB_USDT, BNB_USDT_ASSET_ID } from "./chain.js";
 import type { Prepared } from "./flow.js";
 
@@ -43,7 +44,7 @@ export const depositBody = (product: string, raw: bigint) => ({
 export function checkDeposit(r: Request, raw: bigint) {
   const account = r.smartAccount;
   const transferReady = r.steps.some((s) => s.kind === "send_transaction" && (s as { payload?: unknown }).payload !== undefined);
-  if (transferReady && (typeof account !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(account))) {
+  if (transferReady && (typeof account !== "string" || !EVM_ADDRESS.test(account))) {
     return { ok: false as const, step: null, reason: "the request names no smart account for the transfer to pay" };
   }
   return checkPortfolioDeposit(r.steps, { chain: INVEST_CHAIN_ID, tokenAddress: BNB_USDT.address, smartAccount: account ?? ZERO, amount: raw.toString() });

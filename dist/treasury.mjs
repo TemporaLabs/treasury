@@ -45956,6 +45956,7 @@ var chains = { 8453: base, 42161: arbitrum, 4663: robinhood, 1: mainnet, 143: mo
 function isSupportedChainId(id) {
   return id in chains;
 }
+var EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 var CHAIN_INFO = {
   8453: { key: "base", name: "Base", rpcEnv: ["TREASURY_RPC_BASE", "BASE_RPC_URL"], publicRpc: "https://mainnet.base.org" },
   42161: {
@@ -53094,8 +53095,22 @@ function shell(secret, title) {
 `;
 }
 
+// src/invest/chain.ts
+var BNB_INFO = {
+  key: "bnb",
+  name: "BNB Chain",
+  chainId: 56,
+  publicRpc: "https://bsc-dataseed.bnbchain.org"
+};
+var BNB_USDT = {
+  address: getAddress("0x55d398326f99059fF775485246999027B3197955"),
+  decimals: 18,
+  symbol: "USDT"
+};
+var assetIdOf = (token) => `eip155:${BNB_INFO.chainId}/erc20:${getAddress(token)}`;
+var BNB_USDT_ASSET_ID = assetIdOf(BNB_USDT.address);
+
 // src/invest/page.ts
-var INVEST_CHAIN = { chainId: 56, name: "BNB Chain" };
 var HASH = /^0x[0-9a-fA-F]{64}$/;
 var ENDING_SHOWN_MS = 3e3;
 var SIG = /^0x[0-9a-fA-F]+$/;
@@ -53119,8 +53134,8 @@ async function openInvestPage(ownerInput, title, deps) {
       appId: privyAppId(),
       title,
       owner,
-      chainId: INVEST_CHAIN.chainId,
-      chainName: INVEST_CHAIN.name,
+      chainId: BNB_INFO.chainId,
+      chainName: BNB_INFO.name,
       ...current ? { step: { index: current.index, view: current.view, ask: current.ask } } : {},
       ...ending ? { ending } : {}
     }),
@@ -65996,7 +66011,6 @@ function knownChain(chain, withSolana = false) {
   if (id === void 0) throw new Error(`unknown chain "${chain}"; chains with a vault: ${chainKeys(withSolana).join(", ")}`);
   return id;
 }
-var VAULT_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 var tickerOf = (p) => p.vault.shareSymbol;
 var shortAddress = (address3) => `${address3.slice(0, 6)}\u2026${address3.slice(-4)}`;
 function vaultNamed(p) {
@@ -66025,7 +66039,7 @@ async function vaultProduct(mcp, vault, chain, withSolana = false) {
   const chainId = knownChain(chain, withSolana);
   const key = chain ?? EARN.defaultChain;
   const defaultId = () => `${caip2Of(chainIdForKey(key))}:${EARN.defaultVaultAddressByChain[key]}`;
-  const id = vault === void 0 ? defaultId() : chainId !== void 0 && VAULT_ADDRESS.test(vault) ? `${caip2Of(chainId)}:${vault}` : vault;
+  const id = vault === void 0 ? defaultId() : chainId !== void 0 && EVM_ADDRESS.test(vault) ? `${caip2Of(chainId)}:${vault}` : vault;
   const hint = async () => {
     try {
       return vaultsOf(await vaultProducts(mcp));
@@ -66056,7 +66070,7 @@ async function vaultProduct(mcp, vault, chain, withSolana = false) {
 function listedVault(products, address3, chain, withSolana = false) {
   const chainId = knownChain(chain, withSolana);
   const listed = vaultsOf(products);
-  if (!VAULT_ADDRESS.test(address3)) throw new Error(`refused: a plan leg names its vault by contract address, and "${address3}" is not one; make the plan again with \`connect plan --legs\``);
+  if (!EVM_ADDRESS.test(address3)) throw new Error(`refused: a plan leg names its vault by contract address, and "${address3}" is not one; make the plan again with \`connect plan --legs\``);
   const matches = listed.filter((p) => p.vault.vaultAddress.toLowerCase() === address3.toLowerCase());
   const scoped = chainId === void 0 ? matches : matches.filter((p) => chainOfCaip2(p.vault.chain) === chainId);
   if (scoped.length === 0) {
@@ -66068,10 +66082,10 @@ function listedVault(products, address3, chain, withSolana = false) {
   }
   return onNamedChain(scoped[0], address3, chain, chainId, () => listing(listed, chainId));
 }
-var assetIdOf = (p) => `${p.vault.chain}/erc20:${p.vault.assetAddress}`;
+var assetIdOf2 = (p) => `${p.vault.chain}/erc20:${p.vault.assetAddress}`;
 function assetsAmount(p, human) {
   const raw = parseAmount(human, p.vault.assetDecimals, "--amount_usdc");
-  return { amount: { kind: "assets", assetId: assetIdOf(p), raw: raw.toString() }, raw };
+  return { amount: { kind: "assets", assetId: assetIdOf2(p), raw: raw.toString() }, raw };
 }
 var termsSha256 = (text3) => `0x${createHash("sha256").update(text3, "utf8").digest("hex")}`;
 function verifiedTerms(p) {
@@ -66141,6 +66155,14 @@ var erc4626Abi2 = [
 ];
 
 // src/earn/request.ts
+function requestCall({ request_id, tx_hash, cancel }) {
+  if (request_id === void 0 === (tx_hash === void 0)) throw new Error("give exactly one of --request_id or --tx_hash");
+  if (cancel && request_id === void 0) throw new Error("--cancel needs --request_id");
+  return {
+    refusal: cancel ? "The request could not be cancelled" : "The request could not be read",
+    run: (c, ownerToken) => cancel && request_id !== void 0 ? c.cancel({ path: { requestId: request_id } }, { ownerToken }) : request_id !== void 0 ? c.status({ path: { requestId: request_id } }, { ownerToken }) : c.status_lookup({ query: { txHash: tx_hash } }, { ownerToken })
+  };
+}
 var onChainOf = (p) => ({ chain: p.vault.chain, vaultAddress: p.vault.vaultAddress, assetAddress: p.vault.assetAddress });
 var depositIntent = (p, owner, raw) => ({ action: "deposit", vault: onChainOf(p), owner, assets: raw.toString() });
 var withdrawIntent = (p, owner, amount) => ({ action: "withdraw", vault: onChainOf(p), owner, amount });
@@ -66776,14 +66798,13 @@ function buildCommands(deps = {}) {
       }
     },
     guarded(async ({ request_id, tx_hash, cancel }) => {
-      if (request_id === void 0 === (tx_hash === void 0)) throw new Error("give exactly one of --request_id or --tx_hash");
-      if (cancel && request_id === void 0) throw new Error("--cancel needs --request_id");
+      const ask = requestCall({ request_id, tx_hash, cancel });
       const owner = connectedOwner(void 0, void 0);
       return json2(
         await asOwner2(owner, async (m, call3) => {
           const all = await products(m);
-          const r = cancel && request_id !== void 0 ? await call3((c, ownerToken) => c.cancel({ path: { requestId: request_id } }, { ownerToken })) : request_id !== void 0 ? await call3((c, ownerToken) => c.status({ path: { requestId: request_id } }, { ownerToken })) : await call3((c, ownerToken) => c.status_lookup({ query: { txHash: tx_hash } }, { ownerToken }));
-          if (!r.ok) throw failure3(cancel ? "The request could not be cancelled" : "The request could not be read", r);
+          const r = await call3(ask.run);
+          if (!r.ok) throw failure3(ask.refusal, r);
           return view2(r.body, all, owner);
         })
       );
@@ -68580,21 +68601,6 @@ function buildConnectCommands(deps = {}) {
   return commands;
 }
 
-// src/invest/chain.ts
-var BNB_INFO = {
-  key: "bnb",
-  name: "BNB Chain",
-  chainId: 56,
-  publicRpc: "https://bsc-dataseed.bnbchain.org"
-};
-var BNB_USDT = {
-  address: getAddress("0x55d398326f99059fF775485246999027B3197955"),
-  decimals: 18,
-  symbol: "USDT"
-};
-var assetIdOf2 = (token) => `eip155:${BNB_INFO.chainId}/erc20:${getAddress(token)}`;
-var BNB_USDT_ASSET_ID = assetIdOf2(BNB_USDT.address);
-
 // src/invest/deposit.ts
 var INVEST_CHAIN_ID = `eip155:${BNB_INFO.chainId}`;
 var AMOUNT_PLACES = 6;
@@ -68617,7 +68623,7 @@ var depositBody = (product, raw) => ({
 function checkDeposit(r, raw) {
   const account = r.smartAccount;
   const transferReady = r.steps.some((s2) => s2.kind === "send_transaction" && s2.payload !== void 0);
-  if (transferReady && (typeof account !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(account))) {
+  if (transferReady && (typeof account !== "string" || !EVM_ADDRESS.test(account))) {
     return { ok: false, step: null, reason: "the request names no smart account for the transfer to pay" };
   }
   return checkPortfolioDeposit(r.steps, { chain: INVEST_CHAIN_ID, tokenAddress: BNB_USDT.address, smartAccount: account ?? ZERO, amount: raw.toString() });
@@ -68674,7 +68680,7 @@ function withDomainType(typedData) {
 function holdingOf(positions, product) {
   const p = positions.find((x) => x.product === product && x.kind === "portfolio");
   if (!p) throw new Error(`refused: this wallet has no position in ${product}; nothing to withdraw`);
-  if (typeof p.smartAccount !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(p.smartAccount)) {
+  if (typeof p.smartAccount !== "string" || !EVM_ADDRESS.test(p.smartAccount)) {
     throw new Error(`refused: the API names no smart account for ${product}; nothing to withdraw`);
   }
   const holdings = {};
@@ -68923,13 +68929,12 @@ function buildInvestCommands(deps = {}) {
       }
     },
     guarded2(async ({ request_id, tx_hash, cancel }) => {
-      if (request_id === void 0 === (tx_hash === void 0)) throw new Error("give exactly one of --request_id or --tx_hash");
-      if (cancel && request_id === void 0) throw new Error("--cancel needs --request_id");
+      const ask = requestCall({ request_id, tx_hash, cancel });
       const out = await withWallet(
         "Invest: sign in",
         async (o2, w, c) => {
-          const r = cancel && request_id !== void 0 ? await call3(o2, w, c, (cl, token) => cl.cancel({ path: { requestId: request_id } }, { ownerToken: token })) : request_id !== void 0 ? await call3(o2, w, c, (cl, token) => cl.status({ path: { requestId: request_id } }, { ownerToken: token })) : await call3(o2, w, c, (cl, token) => cl.status_lookup({ query: { txHash: tx_hash } }, { ownerToken: token }));
-          if (!r.ok) throw failure3(cancel ? "The request could not be cancelled" : "The request could not be read", r);
+          const r = await call3(o2, w, c, ask.run);
+          if (!r.ok) throw failure3(ask.refusal, r);
           return r.body;
         },
         () => "Signed in. You can close this page."

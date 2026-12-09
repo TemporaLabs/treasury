@@ -12,9 +12,7 @@ import { getAddress, verifyMessage, verifyTypedData, type Address, type Hex, typ
 import { serveOnce, type Handle } from "../connect/http.js";
 import { connectPorts, privyAppId } from "../connect/config.js";
 import { PAGE_CSP, readPageBundle, shell } from "../connect/page.js";
-
-/** The chain every Smart Growth step is on. */
-export const INVEST_CHAIN = { chainId: 56, name: "BNB Chain" } as const;
+import { BNB_INFO } from "./chain.js";
 
 /** What the page shows for a step: built by the command from the step's own checked bytes, never from the API's words. */
 export interface StepView {
@@ -88,8 +86,8 @@ export async function openInvestPage(ownerInput: string, title: string, deps: In
       appId: privyAppId(),
       title,
       owner,
-      chainId: INVEST_CHAIN.chainId,
-      chainName: INVEST_CHAIN.name,
+      chainId: BNB_INFO.chainId,
+      chainName: BNB_INFO.name,
       ...(current ? { step: { index: current.index, view: current.view, ask: current.ask } } : {}),
       ...(ending ? { ending } : {}),
     }),

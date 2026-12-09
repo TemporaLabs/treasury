@@ -13,6 +13,7 @@
 import { checkPortfolioWithdrawal, type Position, type Request } from "@temporalabs/client";
 import { createPublicClient, erc20Abi, formatUnits, getAddress, http, type Address } from "viem";
 import { bsc } from "viem/chains";
+import { EVM_ADDRESS } from "../client.js";
 import { INVEST } from "../config/invest.js";
 import { BNB_INFO, BNB_USDT, BNB_USDT_ASSET_ID } from "./chain.js";
 import { INVEST_CHAIN_ID } from "./deposit.js";
@@ -50,7 +51,7 @@ export interface Holding {
 export function holdingOf(positions: readonly Position[], product: string): Holding {
   const p = positions.find((x) => x.product === product && x.kind === "portfolio");
   if (!p) throw new Error(`refused: this wallet has no position in ${product}; nothing to withdraw`);
-  if (typeof p.smartAccount !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(p.smartAccount)) {
+  if (typeof p.smartAccount !== "string" || !EVM_ADDRESS.test(p.smartAccount)) {
     throw new Error(`refused: the API names no smart account for ${product}; nothing to withdraw`);
   }
   const holdings: Record<string, string> = {};

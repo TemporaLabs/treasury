@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import type { Amount, Product } from "@temporalabs/client";
 import { createMcpClient, type McpClient } from "@temporalabs/client/mcp";
-import { CHAIN_INFO, chainIdForKey, isSupportedChainId, supportedChainIds, type ChainKey, type SupportedChainId } from "../client.js";
+import { CHAIN_INFO, chainIdForKey, EVM_ADDRESS, isSupportedChainId, supportedChainIds, type ChainKey, type SupportedChainId } from "../client.js";
 import { EARN } from "../config/earn.js";
 import { INVEST } from "../config/invest.js";
 import { apiUrl, failure } from "../invest/api.js";
@@ -61,9 +61,6 @@ export function knownChain(chain: string | undefined, withSolana = false): Suppo
   if (id === undefined) throw new Error(`unknown chain "${chain}"; chains with a vault: ${chainKeys(withSolana).join(", ")}`);
   return id;
 }
-
-/** A vault's contract address as typed: `0x` and 40 hex digits, in any case. */
-const VAULT_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /** The vault's share ticker, as the Tempora API names it (`vault.shareSymbol`). */
 export const tickerOf = (p: VaultProduct): string => p.vault.shareSymbol;
@@ -118,7 +115,7 @@ export async function vaultProduct(mcp: McpClient, vault: string | undefined, ch
   const key = (chain ?? EARN.defaultChain) as ChainKey;
   const defaultId = () => `${caip2Of(chainIdForKey(key)!)}:${EARN.defaultVaultAddressByChain[key]}`;
   // An address named with its chain is asked for by its CAIP-10 id: the same address can be a vault on more than one chain.
-  const id = vault === undefined ? defaultId() : chainId !== undefined && VAULT_ADDRESS.test(vault) ? `${caip2Of(chainId)}:${vault}` : vault;
+  const id = vault === undefined ? defaultId() : chainId !== undefined && EVM_ADDRESS.test(vault) ? `${caip2Of(chainId)}:${vault}` : vault;
   /** The vaults the API lists, for a refusal's own hint; a list that cannot be read only leaves the hint out. */
   const hint = async (): Promise<VaultProduct[] | undefined> => {
     try {
@@ -158,7 +155,7 @@ export async function vaultProduct(mcp: McpClient, vault: string | undefined, ch
 export function listedVault(products: readonly Product[], address: string, chain: string | undefined, withSolana = false): VaultProduct {
   const chainId = knownChain(chain, withSolana);
   const listed = vaultsOf(products);
-  if (!VAULT_ADDRESS.test(address)) throw new Error(`refused: a plan leg names its vault by contract address, and "${address}" is not one; make the plan again with \`connect plan --legs\``);
+  if (!EVM_ADDRESS.test(address)) throw new Error(`refused: a plan leg names its vault by contract address, and "${address}" is not one; make the plan again with \`connect plan --legs\``);
   const matches = listed.filter((p) => p.vault.vaultAddress.toLowerCase() === address.toLowerCase());
   const scoped = chainId === undefined ? matches : matches.filter((p) => chainOfCaip2(p.vault.chain) === chainId);
   if (scoped.length === 0) {
