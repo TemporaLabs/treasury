@@ -8,12 +8,33 @@
  * redeem only from the vault, paid to and owned by the owner, for exactly the amount asked. A step the API has not
  * prepared yet (`waiting`) has nothing to send, and says when it will.
  */
-import { checkSteps, type Request, type VaultIntent } from "@temporalabs/client";
+import { checkSteps, type Client, type Request, type VaultIntent } from "@temporalabs/client";
+import type { McpClient } from "@temporalabs/client/mcp";
 import { decodeFunctionData, formatUnits, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../abi/erc4626.js";
 import { CHAIN_INFO } from "../client.js";
 import { FINAL_STATES } from "../invest/flow.js";
 import { chainOf, type VaultProduct } from "./api.js";
+
+/**
+ * What `earn request` and `invest request` ask the API: exactly one of a request id or the hash of a transaction sent
+ * for it, and a cancel only by id. The arguments are checked here, before anything is asked of the API or the wallet;
+ * `run` then makes the one call, through either API client.
+ */
+export function requestCall({ request_id, tx_hash, cancel }: { request_id?: string | undefined; tx_hash?: string | undefined; cancel?: boolean | undefined }) {
+  if ((request_id === undefined) === (tx_hash === undefined)) throw new Error("give exactly one of --request_id or --tx_hash");
+  if (cancel && request_id === undefined) throw new Error("--cancel needs --request_id");
+  return {
+    refusal: cancel ? "The request could not be cancelled" : "The request could not be read",
+    run: <C extends Pick<Client, RequestCalls> | Pick<McpClient, RequestCalls>>(c: C, ownerToken: string) =>
+      cancel && request_id !== undefined
+        ? c.cancel({ path: { requestId: request_id } }, { ownerToken })
+        : request_id !== undefined
+          ? c.status({ path: { requestId: request_id } }, { ownerToken })
+          : c.status_lookup({ query: { txHash: tx_hash! } }, { ownerToken }),
+  };
+}
+type RequestCalls = "cancel" | "status" | "status_lookup";
 
 /** A withdrawal's amount, in the form the check takes it. */
 export type WithdrawAmount = { kind: "assets"; raw: string } | { kind: "shares"; raw: string } | { kind: "all" };

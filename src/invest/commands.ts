@@ -17,6 +17,7 @@ import type { Client, Request, Result } from "@temporalabs/client";
 import { getAddress, type Address } from "viem";
 import { INVEST } from "../config/invest.js";
 import type { Command } from "../earn/commands.js";
+import { requestCall } from "../earn/request.js";
 import { readSession } from "../connect/session.js";
 import { redactEndpoints } from "../redact.js";
 import { apiClient, apiUrl, asOwner, failure, notConnected } from "./api.js";
@@ -238,18 +239,12 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
       },
     },
     guarded(async ({ request_id, tx_hash, cancel }) => {
-      if ((request_id === undefined) === (tx_hash === undefined)) throw new Error("give exactly one of --request_id or --tx_hash");
-      if (cancel && request_id === undefined) throw new Error("--cancel needs --request_id");
+      const ask = requestCall({ request_id, tx_hash, cancel });
       const out = await withWallet(
         "Invest: sign in",
         async (o, w, c) => {
-          const r =
-            cancel && request_id !== undefined
-              ? await call(o, w, c, (cl, token) => cl.cancel({ path: { requestId: request_id } }, { ownerToken: token }))
-              : request_id !== undefined
-                ? await call(o, w, c, (cl, token) => cl.status({ path: { requestId: request_id } }, { ownerToken: token }))
-                : await call(o, w, c, (cl, token) => cl.status_lookup({ query: { txHash: tx_hash! } }, { ownerToken: token }));
-          if (!r.ok) throw failure(cancel ? "The request could not be cancelled" : "The request could not be read", r);
+          const r = await call(o, w, c, ask.run);
+          if (!r.ok) throw failure(ask.refusal, r);
           return r.body;
         },
         () => "Signed in. You can close this page.",

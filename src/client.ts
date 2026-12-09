@@ -30,6 +30,9 @@ export function isSupportedChainId(id: number): id is SupportedChainId {
  * `rpcEnv` is tried in order. The second name of each pair is the conventional one an operator may
  * already have set. The CLI reads the whole environment it was started in, so both names reach it.
  */
+/** An EVM address as typed or as the API gives it: `0x` and 40 hex digits, in any case, and nothing around them. */
+export const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
 export interface ChainInfo {
   key: string;
   name: string;

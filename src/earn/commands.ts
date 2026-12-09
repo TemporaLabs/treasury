@@ -34,16 +34,14 @@
  */
 import { z } from "zod";
 import { redactEndpoints, registerSecretSource } from "../redact.js";
-import { isAddress, getAddress } from "viem";
-import { solanaPublicRpcHint } from "../client.js";
+import { isAddress, getAddress, formatUnits, type Address } from "viem";
+import { solanaPublicRpcHint, CHAIN_INFO, resolvedRpcSecrets, publicRpcHint, supportedChainIds, type SupportedChainId } from "../client.js";
 import { isAddress as isSolanaAddress } from "@solana/kit";
 import { onSolana, solanaBalance, solanaHealth, solanaPrepareDeposit, solanaPrepareWithdraw, solanaPreflight, solanaQuoteDeposit, solanaQuoteWithdraw, solanaVaultRow } from "./solana.js";
-import { CHAIN_INFO, resolvedRpcSecrets, publicRpcHint, supportedChainIds, type SupportedChainId } from "../client.js";
 import { defaultChainId, depositableSolanaVaults, listSolanaVaults, listVaults, offeredChainKeys, resolveAnyVault } from "../registry.js";
 import type { VaultEntry } from "../registry-schema.js";
 import { PACKAGE_VERSION } from "../version.js";
 import { DISCLOSURES } from "../disclosures.js";
-import { formatUnits, type Address } from "viem";
 import type { Client, Product, Request, Result, WithdrawBody } from "@temporalabs/client";
 import type { McpClient } from "@temporalabs/client/mcp";
 import { readSession } from "../connect/session.js";
@@ -51,7 +49,7 @@ import { apiClient, apiUrl, failure, notConnected, withOwner } from "../invest/a
 import { ownerWallet, type OwnerWallet, type WalletDeps } from "../invest/flow.js";
 import { EARN } from "../config/earn.js";
 import { assetsAmount, chainOf, knownChain, mcpClient, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, type VaultProduct } from "./api.js";
-import { checkedSteps, depositIntent, intentOf, nextStep, offerOf, SIGNER_RULES, uncheckedSteps, withdrawIntent, type Offer, type WithdrawAmount } from "./request.js";
+import { checkedSteps, depositIntent, intentOf, nextStep, offerOf, requestCall, SIGNER_RULES, uncheckedSteps, withdrawIntent, type Offer, type WithdrawAmount } from "./request.js";
 import { parseAmount } from "../units.js";
 
 /**
@@ -767,19 +765,13 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       },
     },
     guarded(async ({ request_id, tx_hash, cancel }) => {
-      if ((request_id === undefined) === (tx_hash === undefined)) throw new Error("give exactly one of --request_id or --tx_hash");
-      if (cancel && request_id === undefined) throw new Error("--cancel needs --request_id");
+      const ask = requestCall({ request_id, tx_hash, cancel });
       const owner = connectedOwner(undefined, undefined);
       return json(
         await asOwner(owner, async (m, call) => {
           const all = await products(m);
-          const r =
-            cancel && request_id !== undefined
-              ? await call((c, ownerToken) => c.cancel({ path: { requestId: request_id } }, { ownerToken }))
-              : request_id !== undefined
-                ? await call((c, ownerToken) => c.status({ path: { requestId: request_id } }, { ownerToken }))
-                : await call((c, ownerToken) => c.status_lookup({ query: { txHash: tx_hash! } }, { ownerToken }));
-          if (!r.ok) throw failure(cancel ? "The request could not be cancelled" : "The request could not be read", r);
+          const r = await call(ask.run);
+          if (!r.ok) throw failure(ask.refusal, r);
           return view(r.body, all, owner);
         }),
       );
