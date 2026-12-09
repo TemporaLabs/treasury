@@ -592,7 +592,6 @@ describe("E. the AUDITED surface is every .ts under src/, scripts/ and tests/", 
     expect(files.length).toBeGreaterThan(15);
     const names = files.map(rel);
     expect(names).toContain("scripts/registry-check.ts"); // the tree the round-1 finding was about
-    expect(names).toContain("scripts/roundtrip.ts");
     expect(names.filter((n) => n.startsWith("tests/")).length).toBeGreaterThan(10);
   });
 

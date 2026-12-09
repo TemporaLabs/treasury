@@ -1458,12 +1458,12 @@ var init_data = __esm({
 });
 
 // node_modules/viem/_esm/utils/data/pad.js
-function pad(hexOrBytes, { dir: dir2, size: size5 = 32 } = {}) {
+function pad(hexOrBytes, { dir, size: size5 = 32 } = {}) {
   if (typeof hexOrBytes === "string")
-    return padHex(hexOrBytes, { dir: dir2, size: size5 });
-  return padBytes2(hexOrBytes, { dir: dir2, size: size5 });
+    return padHex(hexOrBytes, { dir, size: size5 });
+  return padBytes2(hexOrBytes, { dir, size: size5 });
 }
-function padHex(hex_, { dir: dir2, size: size5 = 32 } = {}) {
+function padHex(hex_, { dir, size: size5 = 32 } = {}) {
   if (size5 === null)
     return hex_;
   const hex3 = hex_.startsWith("0x") ? hex_.slice(2) : hex_.replace("0x", "");
@@ -1473,9 +1473,9 @@ function padHex(hex_, { dir: dir2, size: size5 = 32 } = {}) {
       targetSize: size5,
       type: "hex"
     });
-  return `0x${hex3[dir2 === "right" ? "padEnd" : "padStart"](size5 * 2, "0")}`;
+  return `0x${hex3[dir === "right" ? "padEnd" : "padStart"](size5 * 2, "0")}`;
 }
-function padBytes2(bytes, { dir: dir2, size: size5 = 32 } = {}) {
+function padBytes2(bytes, { dir, size: size5 = 32 } = {}) {
   if (size5 === null)
     return bytes;
   if (bytes.length > size5)
@@ -1487,11 +1487,11 @@ function padBytes2(bytes, { dir: dir2, size: size5 = 32 } = {}) {
   const paddedBytes = new Uint8Array(size5);
   if (Number.isSafeInteger(size5)) {
     if (bytes.length > 0)
-      paddedBytes.set(bytes, dir2 === "right" ? 0 : size5 - bytes.length);
+      paddedBytes.set(bytes, dir === "right" ? 0 : size5 - bytes.length);
     return paddedBytes;
   }
   for (let i = 0; i < size5; i++) {
-    const padEnd = dir2 === "right";
+    const padEnd = dir === "right";
     paddedBytes[padEnd ? i : size5 - i - 1] = bytes[padEnd ? i : bytes.length - i - 1];
   }
   return paddedBytes;
@@ -1535,11 +1535,11 @@ var init_encoding = __esm({
 });
 
 // node_modules/viem/_esm/utils/data/trim.js
-function trim(hexOrBytes, { dir: dir2 = "left" } = {}) {
+function trim(hexOrBytes, { dir = "left" } = {}) {
   if (typeof hexOrBytes === "string") {
     let data2 = hexOrBytes.startsWith("0x") ? hexOrBytes.slice(2) : hexOrBytes.replace("0x", "");
     let count2 = 0;
-    if (dir2 === "left") {
+    if (dir === "left") {
       while (count2 < data2.length - 1 && data2.charCodeAt(count2) === 48)
         count2++;
       data2 = data2.slice(count2);
@@ -1548,13 +1548,13 @@ function trim(hexOrBytes, { dir: dir2 = "left" } = {}) {
         count2 += 2;
       data2 = data2.slice(0, data2.length - count2);
     }
-    if (data2.length === 1 && dir2 === "right")
+    if (data2.length === 1 && dir === "right")
       data2 = `${data2}0`;
     return `0x${data2.length % 2 === 1 ? `0${data2}` : data2}`;
   }
   const data = hexOrBytes;
   let count = 0;
-  if (dir2 === "left") {
+  if (dir === "left") {
     while (count < data.length - 1 && data[count] === 0)
       count++;
     return data.slice(count);
@@ -10551,7 +10551,7 @@ function charCodeToBase162(char) {
   return void 0;
 }
 function pad2(bytes, options = {}) {
-  const { dir: dir2, size: size5 = 32 } = options;
+  const { dir, size: size5 = 32 } = options;
   if (size5 === 0)
     return bytes;
   if (bytes.length > size5)
@@ -10562,22 +10562,22 @@ function pad2(bytes, options = {}) {
     });
   const paddedBytes = new Uint8Array(size5);
   for (let i = 0; i < size5; i++) {
-    const padEnd = dir2 === "right";
+    const padEnd = dir === "right";
     paddedBytes[padEnd ? i : size5 - i - 1] = bytes[padEnd ? i : bytes.length - i - 1];
   }
   return paddedBytes;
 }
 function trim2(value, options = {}) {
-  const { dir: dir2 = "left" } = options;
+  const { dir = "left" } = options;
   let data = value;
   let sliceLength = 0;
   for (let i = 0; i < data.length - 1; i++) {
-    if (data[dir2 === "left" ? i : data.length - i - 1].toString() === "0")
+    if (data[dir === "left" ? i : data.length - i - 1].toString() === "0")
       sliceLength++;
     else
       break;
   }
-  data = dir2 === "left" ? data.slice(sliceLength) : data.slice(0, data.length - sliceLength);
+  data = dir === "left" ? data.slice(sliceLength) : data.slice(0, data.length - sliceLength);
   return data;
 }
 var charCodeMap2;
@@ -10622,7 +10622,7 @@ function assertEndOffset3(value, start, end) {
   }
 }
 function pad3(hex_, options = {}) {
-  const { dir: dir2, size: size5 = 32 } = options;
+  const { dir, size: size5 = 32 } = options;
   if (size5 === 0)
     return hex_;
   const hex3 = hex_.replace("0x", "");
@@ -10632,22 +10632,22 @@ function pad3(hex_, options = {}) {
       targetSize: size5,
       type: "Hex"
     });
-  return `0x${hex3[dir2 === "right" ? "padEnd" : "padStart"](size5 * 2, "0")}`;
+  return `0x${hex3[dir === "right" ? "padEnd" : "padStart"](size5 * 2, "0")}`;
 }
 function trim3(value, options = {}) {
-  const { dir: dir2 = "left" } = options;
+  const { dir = "left" } = options;
   let data = value.replace("0x", "");
   let sliceLength = 0;
   for (let i = 0; i < data.length - 1; i++) {
-    if (data[dir2 === "left" ? i : data.length - i - 1].toString() === "0")
+    if (data[dir === "left" ? i : data.length - i - 1].toString() === "0")
       sliceLength++;
     else
       break;
   }
-  data = dir2 === "left" ? data.slice(sliceLength) : data.slice(0, data.length - sliceLength);
+  data = dir === "left" ? data.slice(sliceLength) : data.slice(0, data.length - sliceLength);
   if (data === "0")
     return "0x";
-  if (dir2 === "right" && data.length % 2 === 1)
+  if (dir === "right" && data.length % 2 === 1)
     return `0x${data}0`;
   return `0x${data}`;
 }
@@ -47649,8 +47649,7 @@ var noOpen = () => (process.env["TREASURY_CONNECT_NO_OPEN"] ?? "").trim().length
 
 // src/connect/session.ts
 var connectDir = () => connectHome() ?? join(homedir(), ".config", "treasury");
-var dir = connectDir;
-var sessionPath = () => join(dir(), "connect-session.json");
+var sessionPath = () => join(connectDir(), "connect-session.json");
 function readSession() {
   let raw;
   try {
@@ -47668,7 +47667,7 @@ function readSession() {
   }
 }
 function writeOwnerOnly(path, value) {
-  mkdirSync(dir(), { recursive: true, mode: 448 });
+  mkdirSync(connectDir(), { recursive: true, mode: 448 });
   writeFileSync(path, `${JSON.stringify(value, null, 2)}
 `, { mode: 384 });
   chmodSync(path, 384);
@@ -47685,7 +47684,7 @@ function clearSession() {
   clearPlan();
   return had;
 }
-var solanaSessionPath = () => join(dir(), "connect-session-solana.json");
+var solanaSessionPath = () => join(connectDir(), "connect-session-solana.json");
 function readSolanaSession() {
   try {
     const v = JSON.parse(readFileSync(solanaSessionPath(), "utf8"));
@@ -47708,7 +47707,7 @@ function clearSolanaSession() {
   clearPlan();
   return had;
 }
-var pendingAckPath = () => join(dir(), "connect-ack.json");
+var pendingAckPath = () => join(connectDir(), "connect-ack.json");
 function writePendingAck(a) {
   writeOwnerOnly(pendingAckPath(), a);
 }
@@ -47724,7 +47723,7 @@ function readPendingAck() {
 function clearPendingAck() {
   rmSync(pendingAckPath(), { force: true });
 }
-var planPath = () => join(dir(), "connect-plan.json");
+var planPath = () => join(connectDir(), "connect-plan.json");
 function writePlan(p) {
   writeOwnerOnly(planPath(), p);
 }
@@ -47741,7 +47740,7 @@ function readPlan() {
 function clearPlan() {
   rmSync(planPath(), { force: true });
 }
-var pageLockPath = () => join(dir(), "connect-page.lock");
+var pageLockPath = () => join(connectDir(), "connect-page.lock");
 var LOCK_WRITE_GRACE_MS = 2e3;
 var LOCK_BEAT_MS = 5e3;
 var LOCK_BEAT_STALE_MS = 3e4;
@@ -47813,7 +47812,7 @@ function replaceStale(path, seen) {
   return moved === seen;
 }
 async function claimPageLock(ttlMs, { beatMs = LOCK_BEAT_MS, waitMs = 2 * LOCK_BEAT_MS + 1e3 } = {}) {
-  mkdirSync(dir(), { recursive: true, mode: 448 });
+  mkdirSync(connectDir(), { recursive: true, mode: 448 });
   const path = pageLockPath();
   const token = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
   const expiresAt = Date.now() + ttlMs;
