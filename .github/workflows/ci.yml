@@ -7,7 +7,10 @@ on:
     # is only ever verified piecewise, and merging to main becomes CI's first look at the combined
     # content — which makes main the place you find out.
     branches: [main, 'v[0-9]*', 'release/v[0-9]*']
+  # A draft pull request runs only the quick checks; the heavy jobs run once it is marked ready for
+  # review, and on every push after that (`ready-gate` below holds them to it).
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   workflow_dispatch:
     inputs:
       attest:
@@ -25,18 +28,21 @@ on:
 permissions:
   contents: read
 
+# A newer event on the same pull request (a push, ready for review, back to draft) cancels the run it
+# supersedes. Pushes to a branch and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
+  # ── Quick checks: they run on every pull request, drafts included. ─────────────────────────────
+  quick:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      packages: ${{ steps.pk.outputs.present }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
         with:
-          node-version: 22
-          cache: npm
+          persist-credentials: false
       # 🔴 Nothing else validates workflow SYNTAX, and the failure is silent: GitHub refuses to
       # load an unparseable workflow and simply never shows it, so a broken file looks exactly
       # like a workflow that was not triggered. Caught live — a `: ` inside an unquoted one-line
@@ -93,6 +99,23 @@ jobs:
           fi
       - name: the version-pin gate can still go red (24 offline cases)
         run: bash .github/scripts/version-pins.test.sh
+      - name: the ready gate can still go red (24 offline cases)
+        run: bash .github/scripts/ready-gate.test.sh
+
+  # ── Heavy jobs: they skip on a draft (at job level, so `ready-gate` sees them as skipped) and run
+  # on a pull request marked ready for review, on every push after that, and on every branch push.
+  check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      packages: ${{ steps.pk.outputs.present }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
       # The decision lives in .github/scripts/detect-package.sh, with a case-driven proof beside
       # it — it gates most of this job's steps plus the whole `attest` job, and it has been wrong twice.
       - name: detect packages (a documents-only version branch has none — a MOVED one is an error)
@@ -365,6 +388,7 @@ jobs:
   # package is packed, installed into an empty project, and imported under each TypeScript line the
   # package supports (6 and 7), with skipLibCheck off so the declarations themselves are checked.
   types:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
       fail-fast: false
       matrix:
@@ -400,6 +424,7 @@ jobs:
   # on Windows with Node 24 a correct answer came with a non-zero exit. The supported range is Node 22
   # through 26: 22.12.0 is the floor, 22 the newest 22.x, 24.0.0 the earliest Node 24, and 26 the newest.
   cli-exit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
       fail-fast: false
       matrix:
@@ -468,6 +493,7 @@ jobs:
   # it, and the assertion goes red. That red is the proof the assertion can fire.
   attest:
     needs: check
+    # `check` skips on a draft, and this job then skips with it.
     if: needs.check.outputs.packages == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -522,3 +548,54 @@ jobs:
           ATTESTATION_ID: ${{ steps.attest.outputs.attestation-id }}
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: bash .github/scripts/attestation-gate.sh assert
+
+  # ── The ready gate: the one required check. ────────────────────────────────────────────────────
+  # GitHub counts a skipped check as passing, so the heavy jobs above cannot be the required checks:
+  # on a draft they skip. This job runs every time. On a draft it passes at once; otherwise it fails
+  # unless `quick` and every heavy job ran and passed (.github/scripts/ready-gate.sh, proven by its offline
+  # cases in `quick`). On a pull request it runs the script as it is on the BASE commit, so a pull
+  # request cannot loosen the gate that judges it; only when the base has no gate yet (the pull
+  # request that adds it) does it run the head's copy, and says so.
+  ready-gate:
+    needs: [quick, check, types, cli-exit, attest]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: the gate script, from the base commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ -f .github/scripts/ready-gate.sh ]; then
+            cp .github/scripts/ready-gate.sh "$RUNNER_TEMP/ready-gate.sh"
+          elif [ -n "$HEAD" ]; then
+            echo "::warning::the base commit has no ready gate yet; running the copy this pull request adds"
+            git fetch -q --no-tags --depth=1 origin "$HEAD"
+            git show "$HEAD:.github/scripts/ready-gate.sh" > "$RUNNER_TEMP/ready-gate.sh"
+          else
+            echo "::error::.github/scripts/ready-gate.sh is missing"; exit 1
+          fi
+      - name: the quick checks and every heavy job ran and passed (passes at once on a draft)
+        env:
+          DRAFT: ${{ github.event.pull_request.draft }}
+          NEEDS: ${{ toJSON(needs) }}
+          PACKAGES: ${{ needs.check.outputs.packages }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A run from the draft state passes only if the pull request is still a draft now.
+          LIVE_DRAFT=""
+          if [ "$DRAFT" = "true" ]; then
+            LIVE_DRAFT=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft) || LIVE_DRAFT=""
+          fi
+          LIVE_DRAFT="$LIVE_DRAFT" bash "$RUNNER_TEMP/ready-gate.sh"
