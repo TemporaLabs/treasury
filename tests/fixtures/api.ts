@@ -12,7 +12,7 @@ import type { Product, Request } from "@temporalabs/client";
 import type { McpClient } from "@temporalabs/client/mcp";
 import { encodeFunctionData, erc20Abi, getAddress, sha256, stringToBytes, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../../src/abi/erc4626.js";
-import { explorerTxUrl, linksFor } from "../../src/links.js";
+import { explorerTxUrl } from "../../src/links.js";
 import { listVaults } from "../../src/registry.js";
 
 /** A vault's address on its chain's block explorer, built from the client's own explorer table (the API's `vaultLinks.explorer`). */
@@ -44,7 +44,7 @@ export function registryProducts(): Product[] {
         warnings: [v.warning],
         vault: { standard: "erc4626", chain: `eip155:${v.chainId}`, vaultAddress: v.address, assetAddress: v.asset.address, assetDecimals: v.asset.decimals, shareDecimals: v.shareDecimals, shareSymbol: v.symbol },
         vaultTerms: TERMS,
-        vaultLinks: { explorer: linksFor(v).explorer, venue: null },
+        vaultLinks: { explorer: explorerAddressUrl(v), venue: null },
       }) as unknown as Product,
   );
 }
