@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { withChainAndGas } from "../connect-page/src/send.js";
 
 const dir = join(import.meta.dirname, "..", "connect-page", "src");
 const SEND = 'method: "eth_sendTransaction", params: [';
@@ -27,7 +28,7 @@ function sendParams(file: string): string {
 }
 
 /** Functions the params expression may call, by the name the view uses. */
-const helpers: Record<string, unknown> = {};
+const helpers: Record<string, unknown> = { withChainAndGas };
 
 const tx = { from: "0xF00", to: "0x7000", data: "0xda7a", value: "0x1" };
 const info = { chainId: 8453 };
@@ -59,7 +60,7 @@ describe("the connect page's EVM send", () => {
   }
 
   it("no other page file sends a transaction", () => {
-    const others = ["shared.tsx", "styles.ts"].map((f) => readFileSync(join(dir, f), "utf8"));
+    const others = ["shared.tsx", "styles.ts", "send.ts"].map((f) => readFileSync(join(dir, f), "utf8"));
     for (const text of others) expect(text).not.toContain("eth_sendTransaction");
   });
 });
