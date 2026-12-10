@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useLogin, usePrivy, useWallets } from "@privy-io/react-auth";
 import { ButtonIcon, CheckMark, errText, Page, post, reject, rejected, secret, Status, WalletMark, type Phase } from "./shared";
+import { withChainAndGas } from "./send";
 
 type View = { title: string; description: string; facts: { label: string; value: string }[]; warning?: string };
 type Ask =
@@ -96,7 +97,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
         const left = await readLive();
         if (!left || (left.msLeft ?? 0) < MIN_MS_LEFT) throw new Error("less than a minute is left on this page; run the command again");
         sending = true;
-        hash = (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: `0x${info.chainId.toString(16)}`, gas: `0x${((est * 3n) / 2n).toString(16)}` }] })) as string;
+        hash = (await provider.request({ method: "eth_sendTransaction", params: [withChainAndGas(tx, info.chainId, est)] })) as string;
         value = hash;
       }
       const r = await post("/result", { index, value });

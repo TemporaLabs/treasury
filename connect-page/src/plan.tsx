@@ -22,6 +22,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLogin, usePrivy, useWallets } from "@privy-io/react-auth";
 import { useSignAndSendTransaction, useStandardWallets, useWallets as useSolanaWallets, type ConnectedStandardSolanaWallet, type SolanaStandardWallet } from "@privy-io/react-auth/solana";
 import { secret, post, reject, errText, rejected, base58, fromBase64, Page, WalletMark, CheckMark, ButtonIcon, type WalletType } from "./shared";
+import { withChainAndGas } from "./send";
 
 /**
  * One step of the current leg. A step the Tempora API prepares carries what to send (`to`, `data`, `value`) only once
@@ -328,7 +329,7 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
           throw Object.assign(new Error("less than a minute is left before your agent's run pauses, too little to confirm in your wallet"), { late: true });
         }
         stage = "send";
-        hash = (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: `0x${leg.chainId.toString(16)}`, gas: `0x${((est * 3n) / 2n).toString(16)}` }] })) as string;
+        hash = (await provider.request({ method: "eth_sendTransaction", params: [withChainAndGas(tx, leg.chainId, est)] })) as string;
         setLocal({ leg: leg.leg, phase: "sent" });
         const r = await post("/result", { index, hash });
         if (!r.ok) throw new Error(r.reason ?? "refused");
