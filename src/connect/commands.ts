@@ -328,7 +328,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       const r = await runConnect(deps);
       if (!r.result.ok) return Promise.reject(new Error(`not connected: ${r.result.reason}`));
       // Another account: the owner tokens kept for the one before it go, as its acknowledgements do.
-      if (before !== undefined && before !== r.result.value.account) clearOwnerTokens();
+      if (before !== undefined && before !== r.result.value.account) clearOwnerTokens(now().getTime());
       return JSON.stringify({ status: "connected", ...r.result.value, opened: r.opened }, null, 2);
     },
   );
@@ -340,7 +340,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       description: "Deletes the local connection record, the EVM and the Solana one, and the Tempora API sign-in tokens kept for it. It moves nothing and revokes nothing in the wallet itself.",
       inputSchema: {},
     },
-    async () => JSON.stringify({ status: "disconnected", hadConnection: clearSession(), hadSolanaConnection: clearSolanaSession(), hadOwnerTokens: clearOwnerTokens() }, null, 2),
+    async () => JSON.stringify({ status: "disconnected", hadConnection: clearSession(), hadSolanaConnection: clearSolanaSession(), hadOwnerTokens: clearOwnerTokens(now().getTime()) }, null, 2),
   );
 
   const now = deps.now ?? (() => new Date());

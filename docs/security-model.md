@@ -235,7 +235,8 @@ trusted. What protects this path:
   this client, the connected wallet, and an expiry at most five minutes away. A message naming any other host is
   never signed. The token the API issues is kept in its own file, readable only by its owner
   (`owner-tokens.json` beside the connect session), keyed by host, client, wallet and use; `connect disconnect`, or
-  connecting another wallet, forgets it. `TREASURY_API_URL` therefore decides which host a sign-in is given for.
+  connecting another wallet, forgets it. When the API refuses a sign-in as rate limited, the same file keeps the time
+  until which that host takes no other, and no sign-in is sent before it. `TREASURY_API_URL` therefore decides which host a sign-in is given for.
 - **Every step is checked before the wallet sees it, and the whole request again before each step.** The checks are
   `@temporalabs/client`'s own (`checkPortfolioDeposit`, `checkPortfolioWithdrawal`), which read the step's bytes, not
   what the API says about them. A deposit's transfer must be `transfer(smartAccount, amount)` on the USDT contract

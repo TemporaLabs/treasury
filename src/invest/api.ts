@@ -10,7 +10,7 @@ import { createClient, signIn, withOwnerRetry, type Client, type Result, type Si
 import { getAddress, type Address } from "viem";
 import { INVEST } from "../config/invest.js";
 import { checkChallenge, CHALLENGE_CLIENT } from "./challenge.js";
-import { clearOwnerToken, readOwnerToken, writeOwnerToken, type TokenKey } from "../connect/owner-tokens.js";
+import { clearOwnerToken, readOwnerToken, readSignInWait, writeOwnerToken, writeSignInWait, type TokenKey } from "../connect/owner-tokens.js";
 
 /** The API's base URL: the pinned one, or `TREASURY_API_URL`. */
 export function apiUrl(): string {
@@ -77,10 +77,15 @@ export async function withOwner<T>(
   const host = apiHost();
   // A kept token is used only if it outlasts what the caller needs it for (`minValidMs` from now).
   const kept = readOwnerToken(key, now() + (deps.minValidMs ?? 0));
-  const fresh = (): Promise<Result<SignedIn>> => {
+  const fresh = async (): Promise<Result<SignedIn>> => {
     // A token the API refused is forgotten before the new sign-in, so a failed sign-in never leaves it to be tried again.
-    clearOwnerToken(key);
-    return signIn(client, {
+    clearOwnerToken(key, now());
+    // The API counts refused sign-ins against its limit too: while a refusal's wait is running, none is sent.
+    const wait = readSignInWait(host, now());
+    if (wait !== undefined) {
+      return { ok: false, status: 0, error: { code: "rate_limited", message: "No sign-in was sent: the API refused an earlier one as rate limited.", outcome: "failed" }, retryAfter: wait };
+    }
+    const r = await signIn(client, {
       owner,
       signMessage: (message: string) => signMessage(owner, message),
       // The client goes on only when this returns true; `checkChallenge` throws on anything it refuses.
@@ -90,6 +95,14 @@ export async function withOwner<T>(
       },
       audience: "both",
     });
+    if (!r.ok && (r.error.code === "rate_limited" || r.status === 429) && r.retryAfter !== undefined && r.retryAfter > 0) {
+      try {
+        writeSignInWait(host, r.retryAfter, now());
+      } catch {
+        // A wait that cannot be kept never replaces the API's own refusal.
+      }
+    }
+    return r;
   };
   return withOwnerRetry(
     {
