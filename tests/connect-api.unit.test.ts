@@ -10,6 +10,7 @@ import { createServer } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { encodeFunctionData, getAddress, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../src/abi/erc4626.js";
+import { EARN } from "../src/config/earn.js";
 import { buildConnectCommands, type ConnectDeps } from "../src/connect/commands.js";
 import { writeSession } from "../src/connect/session.js";
 import { writeOwnerToken } from "../src/connect/owner-tokens.js";
@@ -217,6 +218,44 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     const reply = await p.post({ index: 0, hash: H(1) });
     expect(String(reply["reason"])).toMatch(/the API asks for step s1 again after it was sent \(transaction 0x0+1\); not sent twice/);
     expect((await run)["status"]).toBe("stopped");
+    // A new generation is not a late record: refused at once, with no wait.
+    expect(api.log).not.toContain("status");
+  });
+
+  /** The API answers as if it had not recorded `s1` yet, for the first `reads` answers from the submit on. */
+  const lagFor = (reads: number) => {
+    let answered = 0;
+    let unsent: unknown;
+    api.bend = (r, event) => {
+      if (event === "start") unsent = structuredClone(r.steps);
+      else if (answered++ < reads) {
+        Object.assign(r, { steps: structuredClone(unsent), state: "requires_action", next: { kind: "send", stepId: "s1", generation: 1 } });
+      }
+      return r;
+    };
+  };
+  const statusReads = () => api.log.filter((x) => x === "status").length;
+
+  it("a step the API does not show as recorded yet is waited for, then the flow goes on", async () => {
+    lagFor(EARN.sentStepReads);
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    expect((await p.post({ index: 0, hash: H(1) }))["next"]).toBe(1);
+    expect(statusReads()).toBe(EARN.sentStepReads);
+    expect((await p.post({ index: 1, hash: H(2) }))["finished"]).toBe(true);
+    expect((await run)["status"]).toBe("completed");
+    expect(api.submits.map((x) => x.stepId)).toEqual(["s1", "s2"]);
+  });
+
+  it("that wait is bounded: a step still listed as ready after the last read stops the flow, and is never sent twice", async () => {
+    lagFor(Infinity);
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    expect(String(reply["reason"])).toMatch(/the API asks for step s1 again after it was sent \(transaction 0x0+1\); not sent twice/);
+    expect((await run)["status"]).toBe("stopped");
+    expect(statusReads()).toBe(EARN.sentStepReads);
+    expect(api.submits.map((x) => x.stepId)).toEqual(["s1"]);
   });
 
   it("a second hash posted for a step already sent is refused", async () => {

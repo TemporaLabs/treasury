@@ -46624,6 +46624,12 @@ var EARN = {
   },
   /** How often `connect` reads a vault request again while a step settles. */
   requestPollMs: 3e3,
+  /**
+   * How many more times `connect` reads a request that still lists the step just sent as ready, before it stops: the
+   * API can take a while to show a sent step as recorded. At `requestPollMs` apart, about 90 seconds (#269 saw it
+   * recorded about a minute later).
+   */
+  sentStepReads: 30,
   /** Fixtures the unit tiers share. */
   fixtures: {
     /** An address that has never touched any vault — the negative control for access checks. */
@@ -67546,11 +67552,16 @@ async function startVaultCore(leg, session, deps, deadline) {
     request = r.body;
     return void 0;
   };
-  const checked = () => {
+  const checkedSteps2 = () => {
     const c = checkSteps(request.steps, intent);
     if (!c.ok) return `refused${c.step !== null ? ` (step ${c.step + 1} of ${request.steps.length})` : ""}: ${c.reason}. Nothing more was sent; read the request with ${read}`;
-    const again2 = request.steps.find((s2) => sent.has(s2.stepId) && s2.state === "ready" && payloadOf4(s2) !== void 0);
-    if (again2) return `refused: the API asks for step ${again2.stepId} again after it was sent (transaction ${sent.get(again2.stepId)}); not sent twice. Read the request with ${read}`;
+    return void 0;
+  };
+  const checked = () => {
+    const bad = checkedSteps2();
+    if (bad) return bad;
+    const resent = request.steps.find((s2) => sent.has(s2.stepId) && s2.state === "ready" && payloadOf4(s2) !== void 0);
+    if (resent) return `refused: the API asks for step ${resent.stepId} again after it was sent (transaction ${sent.get(resent.stepId)}); not sent twice. Read the request with ${read}`;
     return void 0;
   };
   const verdictOf = (s2) => {
@@ -67610,6 +67621,8 @@ async function startVaultCore(leg, session, deps, deadline) {
       const s2 = request.steps[index2];
       if (!s2 || !offered2(request, s2) || sent.has(s2.stepId)) return { ok: false, reason: `step ${index2 + 1} is not the step the API offers to send now` };
       const description = calls()[index2].description;
+      const sentGeneration = payloadOf4(s2).generation;
+      let sentStepReads = 0;
       const entry = { step: index2 + 1, stepId: s2.stepId, description, hash: hash4, verified: "unverified", detail: "the flow ended while this transaction was being recorded" };
       done.push(entry);
       sent.set(s2.stepId, hash4);
@@ -67624,6 +67637,14 @@ async function startVaultCore(leg, session, deps, deadline) {
       const refused3 = await submit(s2.stepId, hash4);
       if (refused3) return stop(refused3);
       for (; ; ) {
+        const lagging = request.steps.find((x) => x.stepId === s2.stepId);
+        if (lagging?.state === "ready" && payloadOf4(lagging)?.generation === sentGeneration && !FINAL_STATES.includes(request.state) && nextStops(request, read, again) === null && checkedSteps2() === void 0 && sentStepReads < EARN.sentStepReads && now() + pollMs < deadline) {
+          sentStepReads += 1;
+          await sleep(pollMs);
+          const unread2 = await refresh();
+          if (unread2) return stop(`${unread2}; transaction ${hash4} was recorded. Do not send it again`);
+          continue;
+        }
         const bad = checked();
         if (bad) return stop(bad);
         const mine = request.steps.find((x) => x.stepId === s2.stepId);
