@@ -67041,7 +67041,9 @@ async function verifySolanaLanded(rpc, signature, intent, account, opts) {
       if (intent.kind === "deposit") {
         if (shares <= 0n) return { verified: "mismatch", detail: `the transaction landed but the account received no ${intent.vault.symbol} shares` };
         const taken = -asset;
-        if (taken < intent.raw && (intent.raw - taken) * shares >= taken + shares) {
+        const issued = opts.issued?.get(message.recentBlockhash) ?? 0n;
+        const roundingOnly = issued > 0n ? (intent.raw - taken) * shares * issued < taken * issued + (shares + 1n) * shares : (intent.raw - taken) * shares < taken + shares;
+        if (taken <= 0n || taken < intent.raw && !roundingOnly) {
           return { verified: "mismatch", detail: `the transaction landed, but the account's ${a.symbol} fell by ${formatAmount(-asset > 0n ? -asset : 0n, a.decimals)} ${a.symbol}, not the ${formatAmount(intent.raw, a.decimals)} ${a.symbol} acknowledged` };
         }
         if (-asset > intent.raw) {
@@ -67091,6 +67093,7 @@ async function buildForIntent(rpc, intent, account) {
   if (intent.kind === "deposit") {
     const sim = await simulate(rpc, ixs, account, []);
     if (!sim.ok) throw new Error(`the simulated deposit fails at slot ${sim.slot}: ${describeSimulation(sim)}`);
+    return { wire, expiresAfterBlockHeight: life.lastValidBlockHeight.toString(), blockhash: life.blockhash, issuedBefore: v.state.sharesIssued };
   } else {
     const { sim, burned, legs, received } = await simulateWithdrawal(rpc, v, account, ixs);
     if (burned === void 0) throw new Error(`the simulated withdraw fails at slot ${sim.slot}: ${describeSimulation(sim)}`);
@@ -67098,13 +67101,13 @@ async function buildForIntent(rpc, intent, account) {
     if (partial2) throw new Error(`refused: ${partial2}`);
     return { wire, expiresAfterBlockHeight: life.lastValidBlockHeight.toString(), blockhash: life.blockhash, ...received !== void 0 ? { received } : {} };
   }
-  return { wire, expiresAfterBlockHeight: life.lastValidBlockHeight.toString(), blockhash: life.blockhash };
 }
 async function prepareConfirmSolana(intent, session, rpc, verifyOpts, deadline, recordedElsewhere) {
   const account = session.account;
   const done = [];
   const built = /* @__PURE__ */ new Set();
   const simulated = /* @__PURE__ */ new Map();
+  const issued = /* @__PURE__ */ new Map();
   let stopReason;
   const a = intent.vault.asset;
   const description = intent.kind === "deposit" ? `Deposit ${formatAmount(intent.raw, a.decimals)} ${a.symbol} into ${intent.vault.name}` : `Withdraw: burn ${formatAmount(intent.raw, intent.vault.shareDecimals)} ${intent.vault.symbol} for ${a.symbol}, to this wallet`;
@@ -67141,8 +67144,9 @@ async function prepareConfirmSolana(intent, session, rpc, verifyOpts, deadline, 
     build: async () => {
       if (done.length > 0) return { ok: false, reason: "the transaction was already sent" };
       try {
-        const { received, ...reply } = await buildForIntent(rpc, intent, account);
+        const { received, issuedBefore, ...reply } = await buildForIntent(rpc, intent, account);
         built.add(reply.blockhash);
+        if (issuedBefore !== void 0) issued.set(reply.blockhash, issuedBefore);
         if (received !== void 0) simulated.set(reply.blockhash, received);
         return { ok: true, reply };
       } catch (e4) {
@@ -67162,7 +67166,7 @@ async function prepareConfirmSolana(intent, session, rpc, verifyOpts, deadline, 
       done.push(entry);
       let verdict;
       try {
-        verdict = await verifySolanaLanded(rpc, sig, intent, account, { ...verifyOpts, deadline, built, simulated });
+        verdict = await verifySolanaLanded(rpc, sig, intent, account, { ...verifyOpts, deadline, built, simulated, issued });
       } catch (e4) {
         verdict = { verified: "unverified", detail: `could not check ${sig}: ${redactEndpoints(e4 instanceof Error ? e4.message : String(e4))}; look it up before retrying anything` };
       }

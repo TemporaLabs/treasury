@@ -28,11 +28,11 @@ import {
 } from "@solana/kit";
 import { listSolanaVaults } from "../src/registry.js";
 import { makeSolanaRpc, solanaCluster, type SolanaRpc } from "../src/solana/rpc.js";
-import { tokenBalance } from "../src/solana/vault.js";
+import { readVault, tokenBalance } from "../src/solana/vault.js";
 import { associatedTokenAccount, DISCRIMINATORS } from "../src/solana/kvault.js";
 import { KVAULT_PROGRAM_ID, SPL_TOKEN_PROGRAM_ID } from "../src/solana/constants.js";
 import { admitSolana } from "../src/connect/gate-solana.js";
-import { buildForIntent, verifySolanaLanded } from "../src/connect/solana.js";
+import { buildForIntent, prepareConfirmSolana, verifySolanaLanded } from "../src/connect/solana.js";
 import { solanaBalance, solanaPrepareDeposit, solanaPrepareWithdraw } from "../src/earn/solana.js";
 import { formatAmount, parseAmount } from "../src/units.js";
 
@@ -149,7 +149,7 @@ for (const vault of listSolanaVaults()) {
         if (Date.now() >= deadline) surfpool.kill("SIGKILL");
       }
       if (workDir) rmSync(workDir, { recursive: true, force: true });
-    });
+    }, 30_000);
 
     it(
       "prepare_deposit → signed and landed → matched; confirm-page partial withdrawal → matched; prepare_withdraw everything → matched, less at most Kamino's per-instruction charge",
@@ -164,22 +164,23 @@ for (const vault of listSolanaVaults()) {
         const dep = await solanaPrepareDeposit(vault, account, DEPOSIT, account);
         const admitted = await admitSolana(dep.transaction.wire, account);
         expect(admitted).toMatchObject({ kind: "deposit", amount: depositRaw });
+        const issuedBefore = (await readVault(rpc, vault)).state.sharesIssued;
         const depSig = await signAndSend(dep.transaction.wire, signer);
-        const depV = await verifySolanaLanded(rpc, depSig, { kind: "deposit", vault, raw: depositRaw }, account, opts(dep.transaction.wire));
+        const depV = await verifySolanaLanded(rpc, depSig, { kind: "deposit", vault, raw: depositRaw }, account, { ...opts(dep.transaction.wire), issued: new Map([[blockhashOf(dep.transaction.wire), issuedBefore]]) });
         expect(depV.verified, depV.detail).toBe("matched");
         const shares = (await tokenBalance(rpc, sharesAta)).amount;
         expect(shares).toBeGreaterThan(0n);
-        // The program takes only the assets that back the shares it mints, so at some share prices it takes a
-        // few base units less than asked (measured: 1,999,999 of 2,000,000). Never more.
+        // The program takes only the assets that back the shares it mints, so it takes less than asked: by a few
+        // base units in a large vault, and by more the fewer shares are issued (see `verifySolanaLanded`). Never more.
         const debited = usdcStart - (await tokenBalance(rpc, usdcAta)).amount;
         expect(debited).toBeLessThanOrEqual(depositRaw);
-        expect(debited).toBeGreaterThanOrEqual(depositRaw - 10n);
+        expect(depositRaw - debited).toBeLessThanOrEqual(debited / shares + (shares + 1n) / issuedBefore + 2n);
         expect(`${formatAmount(shares, vault.shareDecimals)} ${vault.symbol}`).toBe(dep.expected);
 
         // The position reads back through `earn balance`, worth the deposit less rounding.
         const bal = await solanaBalance(vault, account);
         expect(bal.sharesExact).toBe(formatAmount(shares, vault.shareDecimals));
-        expect(Number(bal.usdcValue.split(" ")[0])).toBeCloseTo(Number(DEPOSIT), 4);
+        expect(Number(bal.usdcValue.split(" ")[0])).toBeCloseTo(Number(formatAmount(debited, vault.asset.decimals)), 4);
 
         // 2. A partial withdrawal through the confirm page's builder: read, build, gate, simulate — then sign.
         const half = shares / 2n;
@@ -213,6 +214,15 @@ for (const vault of listSolanaVaults()) {
         expect(partialIxs + restIxs).toBeGreaterThanOrEqual(2);
         expect(cost).toBeGreaterThanOrEqual(PENALTY_PER_WITHDRAW_IX);
         expect(cost).toBeLessThanOrEqual(charged + 10n);
+
+        // 4. A deposit through the confirm page's own core, which records what its landed check needs as it builds.
+        const core = await prepareConfirmSolana({ kind: "deposit", vault, raw: depositRaw }, { account, walletType: "external", connectedAtIso: new Date().toISOString() }, rpc, { attempts: 30, delayMs: 500 }, Date.now() + 120_000);
+        const pageBuild = await core.build();
+        if (!pageBuild.ok) throw new Error(pageBuild.reason);
+        const pageSig = await signAndSend(String(pageBuild.reply["wire"]), signer);
+        const accepted = await core.accept(pageSig);
+        expect(accepted.ok && accepted.kind, JSON.stringify(accepted)).toBe("finished");
+        expect(core.done[0]!.verified, core.done[0]!.detail).toBe("matched");
       },
       240_000,
     );
