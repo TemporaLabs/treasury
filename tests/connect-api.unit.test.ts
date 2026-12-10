@@ -6,7 +6,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServer } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { encodeFunctionData, getAddress, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../src/abi/erc4626.js";
@@ -16,21 +15,13 @@ import { writeOwnerToken } from "../src/connect/owner-tokens.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { defaultVault, listVaults } from "../src/registry.js";
 import { keptTokenWallet, noHttp, productIdOf, standInApi, TERMS, type StandIn } from "./fixtures/api.js";
+import { freePort } from "./fixtures/ports.js";
 
 const ACCOUNT = getAddress("0xabcdefabcdefabcdefabcdefabcdefabcdefabcd");
 const STRANGER = getAddress("0x9999999999999999999999999999999999999999");
 const vault = defaultVault();
 const other = listVaults().find((v) => v.chainId !== vault.chainId && v.depositOpen.open)!;
 const H = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex;
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const p = (s.address() as { port: number }).port;
-      s.close(() => resolve(p));
-    });
-  });
 
 let home: string;
 let clock: Date;
