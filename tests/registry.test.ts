@@ -13,7 +13,8 @@ import { registrySchema, vaultEntrySchema } from "../src/registry-schema.js";
 import { loadRegistry, depositableVaults, getVault, listVaults, defaultVault, resolveVault, offeredChains, defaultChainId } from "../src/registry.js";
 import { EARN } from "../src/config/earn.js";
 import { CHAIN_INFO, chainIdForKey, supportedChainIds } from "../src/client.js";
-import { linksFor } from "../src/links.js";
+import { explorerTxUrl, linksFor } from "../src/links.js";
+import { explorerAddressUrl } from "./fixtures/api.js";
 import { FIXTURE, useFixtureRegistry, useShippedRegistry } from "./fixtures/registry.js";
 
 describe("the shipped registry", () => {
@@ -232,6 +233,24 @@ describe("the shipped registry", () => {
     for (const id of [10, 56, 137, 0]) expect(vaultEntrySchema.safeParse(row(id)).success, `schema accepts unsupported chain ${id}`).toBe(false);
     // A chain the explorer map does not know THROWS — it used to interpolate `undefined` into a URL.
     expect(() => linksFor({ chainId: 10 as never, address: "0x040fCA12673778FEED5DA7b2ccFbbAb0cc0134Cf", chassis: "fusion" })).toThrow(/no block explorer is recorded for chain 10/);
+  });
+
+  it("every supported chain has a block explorer for transactions, and an unknown chain throws", () => {
+    const tx = "0xabc";
+    const want: Record<number, string> = {
+      8453: "https://basescan.org/tx/0xabc",
+      42161: "https://arbiscan.io/tx/0xabc",
+      4663: "https://robinhoodchain.blockscout.com/tx/0xabc",
+      1: "https://etherscan.io/tx/0xabc",
+      143: "https://monadscan.com/tx/0xabc",
+    };
+    expect(Object.keys(want).map(Number).sort()).toEqual([...supportedChainIds].sort());
+    for (const id of supportedChainIds) expect(explorerTxUrl(id, tx), `chain ${id}`).toBe(want[id]);
+    expect(() => explorerTxUrl(10 as never, tx)).toThrow(/no block explorer is recorded for chain 10/);
+  });
+
+  it("the test API's explorer link for each vault is its address on its chain's explorer", () => {
+    for (const v of listVaults()) expect(explorerAddressUrl(v), v.symbol).toBe(linksFor(v).explorer);
   });
 
   it("each vault links to ITS chain's explorer, and to the Morpho app only where that page exists", () => {

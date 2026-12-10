@@ -12,8 +12,12 @@ import type { Product, Request } from "@temporalabs/client";
 import type { McpClient } from "@temporalabs/client/mcp";
 import { encodeFunctionData, erc20Abi, getAddress, sha256, stringToBytes, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../../src/abi/erc4626.js";
-import { linksFor } from "../../src/links.js";
+import { explorerTxUrl, linksFor } from "../../src/links.js";
 import { listVaults } from "../../src/registry.js";
+
+/** A vault's address on its chain's block explorer, built from the client's own explorer table (the API's `vaultLinks.explorer`). */
+export const explorerAddressUrl = (v: { chainId: Parameters<typeof explorerTxUrl>[0]; address: string }): string =>
+  `${explorerTxUrl(v.chainId, "").replace(/\/tx\/$/, "/address/")}${v.address}`;
 
 export const TERMS_TEXT = "Cash Plus terms, as the test API publishes them.";
 export const TERMS = { text: TERMS_TEXT, version: "2026-11-01", sha256: sha256(stringToBytes(TERMS_TEXT)) };
