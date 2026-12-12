@@ -6,7 +6,7 @@
 # GitHub counts a skipped check as passing, so the heavy jobs cannot be the required checks
 # themselves. This gate is: on a draft it passes at once; everywhere else it fails unless the quick
 # checks and every heavy job ran and concluded `success`. `skipped` is a failure here, and so is a
-# required job missing from the gate's `needs:` list, so neither removing a job from the list nor
+# required job missing from NEEDS, so neither removing a job from the list nor
 # switching it off with an `if:` gets past it. The gate's own job definition lives in ci.yml, which
 # a pull request can change, so a change there is for its reviewers to read.
 #
@@ -24,8 +24,8 @@
 # Input (environment):
 #   DRAFT     "true" when the event shows a draft pull request, anything else otherwise
 #   LIVE_DRAFT  with DRAFT=true: the pull request's `draft` as the API reads it now
-#   NEEDS     the job's `toJSON(needs)`
-#   PACKAGES  `needs.check.outputs.packages` ("yes" when the tree carries the package)
+#   NEEDS     the required jobs' results as ready-gate-wait.sh prints them (the shape of `toJSON(needs)`)
+#   PACKAGES  what detect-package.sh says of the head tree ("yes" when it carries the package)
 # Exit 0 = pass, 1 = fail; the reason is printed either way.
 set -euo pipefail
 
