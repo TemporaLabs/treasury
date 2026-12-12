@@ -16,7 +16,7 @@
 # read, the gate fails.
 #
 # The one exception is `attest`: it runs only where the tree carries the package, so it may be
-# skipped when `check` reported that it does not.
+# skipped only when the detector answered "no" and `check` passed. No answer is not "no".
 #
 # ci.yml runs this file as it is on the BASE commit of a pull request, so a pull request cannot
 # loosen the gate that judges it.
@@ -64,7 +64,7 @@ for job in required:
     result = (needs[job] or {}).get("result")
     if result == "success":
         ok.append(job)
-    elif job == "attest" and result == "skipped" and packages != "yes" and needs.get("check", {}).get("result") == "success":
+    elif job == "attest" and result == "skipped" and packages == "no" and needs.get("check", {}).get("result") == "success":
         ok.append("attest (skipped: this tree carries no package)")
     else:
         bad.append(f"{job} {result}")

@@ -99,9 +99,9 @@ jobs:
           fi
       - name: the version-pin gate can still go red (24 offline cases)
         run: bash .github/scripts/version-pins.test.sh
-      - name: the ready gate can still go red (24 offline cases)
+      - name: the ready gate can still go red (26 offline cases)
         run: bash .github/scripts/ready-gate.test.sh
-      - name: the ready gate's wait can still go red (12 offline cases)
+      - name: the ready gate's wait can still go red (13 offline cases)
         run: bash .github/scripts/ready-gate-wait.test.sh
 
   # ── Heavy jobs: they skip on a draft (at job level, so `ready-gate` sees them as skipped) and run
@@ -610,7 +610,7 @@ jobs:
           NEEDS="{}"
           PACKAGES=""
           if [ "$DRAFT" != "true" ]; then
-            PACKAGES=$(cd head-tree && bash "$RUNNER_TEMP/detect-package.sh") || PACKAGES=""
+            PACKAGES=$(cd head-tree && bash "$RUNNER_TEMP/detect-package.sh") || { echo "fail: the package detector failed"; exit 1; }
             NEEDS=$(bash "$RUNNER_TEMP/ready-gate-wait.sh")
           fi
           LIVE_DRAFT="$LIVE_DRAFT" NEEDS="$NEEDS" PACKAGES="$PACKAGES" bash "$RUNNER_TEMP/ready-gate.sh"

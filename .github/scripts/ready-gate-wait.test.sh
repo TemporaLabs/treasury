@@ -39,6 +39,7 @@ expect "waits for a running job, then passes"       0 yes "$(running)" "$(runnin
 expect "a read error is tried again"                0 yes ERROR "$(green)"
 expect "attest skipped, no package in the tree"     0 no  "$(run success success success success success skipped)"
 expect "attest skipped while the package is present" 1 yes "$(run success success success success success skipped)"
+expect "attest skipped and the detector gave no answer" 1 "" "$(run success success success success success skipped)"
 expect "quick failed"                               1 yes "$(run failure success success success success success)"
 expect "one matrix leg failed"                      1 yes "$(run success success success failure success success)"
 expect "one matrix leg still running at the deadline" 1 yes "$(green | sed 's/^types (22)\tcompleted\tsuccess/types (22)\tin_progress\t/')"
