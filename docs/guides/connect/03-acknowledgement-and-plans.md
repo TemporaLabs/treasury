@@ -4,7 +4,7 @@
 chain the vault the Tempora API lists and the request it will make; on Solana the intent) and returns a fixed text
 for the operator plus a short code; it opens nothing. The second run, with `--ack <code>`, opens the page only for
 exactly what that text described. It lives in `src/connect/ack.ts`, with the EVM leg in `vaultLeg`
-(`src/connect/vault-request.ts`), wired up in `confirmVault` and `confirmSolana` (`src/connect/commands.ts`). What the result fields mean is in the acknowledgement sections of
+(`src/connect/vault-request.ts`), wired up in `confirmVault` and `confirmSolana` (`src/connect/legs.ts`). What the result fields mean is in the acknowledgement sections of
 [`../../tools.md`](../../tools.md).
 
 ## The text is generated, never written by the agent
@@ -65,11 +65,11 @@ moves money in several vaults. A **leg** is one deposit or withdrawal of the pla
    and unexpired, every earlier leg completed, this one has not run, and its fresh digest is the one
    acknowledged.
 
-`runPlanLeg` records a leg as running before its page opens and its outcome after. A leg that throws
+`runPlanLeg` (`src/connect/legs.ts`) records a leg as running before its page opens and its outcome after. A leg that throws
 before any page opened goes back to pending (nothing could have been sent); any other leg that does
 not complete ends the plan.
 
-**One page for the whole plan.** `runPlanPage` (inside `buildConnectCommands`) serves one page for
+**One page for the whole plan.** `runPlanPage` (`src/connect/plan.ts`) serves one page for
 every leg, EVM and Solana, rendered by `connect-page/src/plan.tsx`. It starts no new leg with less than
 `LEG_MIN_MS` of page time left; it returns `in_progress`, and the next `--run` serves the same page,
 because the page's secret and port are kept on the plan. A secret is only ever served on the port it
