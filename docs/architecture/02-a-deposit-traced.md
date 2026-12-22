@@ -48,7 +48,7 @@ treasury connect deposit --amount_usdc 25 --chain base --receiver 0xA…
 `connect wallet` serves the sign-in page and records the proven address in the connection file
 (see [`../guides/connect/01-local-page-and-sign-in.md`](../guides/connect/01-local-page-and-sign-in.md)).
 
-`connect deposit` without `--ack` opens nothing. `depositLeg` (`src/connect/commands.ts`) refuses a
+`connect deposit` without `--ack` opens nothing. `depositLeg` (`src/connect/legs.ts`) refuses a
 `--receiver` that is not the connected account. `vaultLeg` (`src/connect/vault-request.ts`) describes the leg from
 the vault the API lists: the request body, the intent every step will be held to, and a digest of the connected
 account, the product id, its chain, vault and asset address, the action, the amount, and the terms version and

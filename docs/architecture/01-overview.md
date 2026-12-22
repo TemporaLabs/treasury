@@ -36,6 +36,9 @@ library builds no calls.
    |     |    step says, signer rules)
    |
    +-- src/connect/commands.ts   the connect commands: sign in, acknowledge, confirm in the wallet
+   |     src/connect/flow.ts           the sign-in and confirm pages, time limits, shared flags
+   |     src/connect/legs.ts           one deposit or withdrawal, alone or as a plan's leg
+   |     src/connect/plan.ts           `connect plan`: one acknowledgement, one page for every leg
    |     src/connect/ack.ts            acknowledgement text, codes, plans
    |     src/connect/vault-request.ts  an EVM leg as a Tempora API request, checked before every step
    |     src/connect/gate-solana.ts    Solana gate over transaction bytes

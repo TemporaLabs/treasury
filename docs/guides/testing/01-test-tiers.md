@@ -64,7 +64,7 @@ if the rule should change, that is a separate decision.
 - **Show it can fail.** Break the behaviour it guards, watch it go red, restore it.
 - **Separate a refusal from a transport failure** in what you assert, as the code does: a mocked
   revert and a mocked network error must produce different results.
-- **Inject, do not patch globals.** The connect flows take a `ConnectDeps` (`src/connect/commands.ts`)
+- **Inject, do not patch globals.** The connect flows take a `ConnectDeps` (`src/connect/flow.ts`)
   for the clock, the browser opener, the Tempora API, the Solana reads and the time limits. Use them.
 - **Keep a tier honest.** A test that needs a chain belongs in the live or fork tier and must skip,
   visibly, when its variable is unset.

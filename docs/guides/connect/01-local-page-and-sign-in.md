@@ -4,7 +4,9 @@
 
 | piece | file |
 |---|---|
-| the commands (`connect status`, `wallet`, `deposit`, `withdraw`, `plan`, `disconnect`) | `src/connect/commands.ts` |
+| the commands (`connect status`, `wallet`, `deposit`, `withdraw`, `plan`, `disconnect`) | `src/connect/commands.ts`; `connect plan` in `src/connect/plan.ts` |
+| the sign-in and confirm pages, the time limits and the shared flags | `src/connect/flow.ts` |
+| one deposit or withdrawal, alone or as a plan's leg | `src/connect/legs.ts` |
 | the one-shot loopback server | `src/connect/http.ts` |
 | the HTML shell and its Content-Security-Policy | `src/connect/page.ts` |
 | the browser page (React and Privy's SDK) | `connect-page/src/main.tsx`, `connect-page/src/plan.tsx`, `connect-page/src/invest.tsx` (the Tempora API sign-in and `invest` signing page), `connect-page/src/shared.tsx`, built into `dist/connect-page.js` |
@@ -23,7 +25,7 @@ committed in `src/connect/config.ts`; no Privy secret exists in the package.
 page, on the loopback addresses only (`127.0.0.1`, and `::1` where IPv6 is on), on the first free port
 of `connectPorts()`. Each port must be an origin the Privy app allows, which is why the list is fixed.
 It closes when the flow settles or its time limit (`CONNECT_TTL_MS`, `CONFIRM_TTL_MS` in
-`src/connect/commands.ts`) runs out, a limit chosen to stay under a shell tool's 10-minute timeout.
+`src/connect/flow.ts`) runs out, a limit chosen to stay under a shell tool's 10-minute timeout.
 
 Every request is checked before it is served:
 
@@ -48,7 +50,7 @@ start a process.
 
 ## Sign-in proves the account
 
-`runConnect` (`src/connect/commands.ts`): the page asks `/challenge` for a sign-in message for the
+`runConnect` (`src/connect/flow.ts`): the page asks `/challenge` for a sign-in message for the
 address the wallet chose. `signInMessage` builds it with the page's origin and the flow's secret as
 nonce. The wallet signs it (free, no transaction), and `accept` checks the signature: offline with viem's
 `verifyMessage` and, only when that fails, by asking the account's contract through the Base RPC. Only then

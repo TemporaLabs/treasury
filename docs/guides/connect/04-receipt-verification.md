@@ -46,7 +46,7 @@ The exact rules, with their measured reasons, are stated in
 
 ## The command's result
 
-`outcome` (EVM) and `solanaOutcome` turn the recorded transactions into `completed` (every call
+`outcome` (EVM, `src/connect/flow.ts`) and `solanaOutcome` (`src/connect/legs.ts`) turn the recorded transactions into `completed` (every call
 landed as `matched` or `extra_transfer`), `stopped` (with a `reason`), or `not_reported` (nothing came
 back, which is not proof nothing was sent). `next_step` tells the agent what to tell the operator and
 to check the account with `earn balance` before any retry.
