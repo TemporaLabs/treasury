@@ -198,12 +198,12 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const pollMs = deps.pollMs ?? EARN.requestPollMs;
-  const started = await deps.call((m, ownerToken) => (leg.action === "deposit" ? m.deposit({ body: leg.body as DepositBody }, { ownerToken }) : m.withdraw({ body: leg.body as WithdrawBody }, { ownerToken })));
+  const started = await deps.call((m, ownerToken) => (leg.action === "deposit" ? m.deposits.prepare({ body: leg.body as DepositBody }, { ownerToken }) : m.withdrawals.prepare({ body: leg.body as WithdrawBody }, { ownerToken })));
   if (!started.ok) throw failure(`The API did not start the ${leg.action} on ${vaultLabel(p)}`, started);
   let request = started.body;
   const rid = request.requestId;
   const read = `\`treasury earn request --request_id ${rid}\``;
-  const cancel = () => deps.call((m, ownerToken) => m.cancel({ path: { requestId: rid } }, { ownerToken })).catch(() => undefined);
+  const cancel = () => deps.call((m, ownerToken) => m.requests.cancel({ path: { requestId: rid } }, { ownerToken })).catch(() => undefined);
   const first = checkSteps(request.steps as never, intent);
   if (!first.ok) {
     await cancel();
@@ -230,7 +230,7 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
       throw new Error(`the API did not offer the first step of request ${rid} in time${typeof n.reason === "string" ? ` (${n.reason})` : ""}. Nothing was sent, and the request was cancelled`);
     }
     await sleep(waitMs);
-    const r = await deps.call((m, ownerToken) => m.status({ path: { requestId: rid } }, { ownerToken }));
+    const r = await deps.call((m, ownerToken) => m.requests.get({ path: { requestId: rid } }, { ownerToken }));
     if (!r.ok) {
       await cancel();
       throw failure(`Request ${rid} could not be read before anything was sent`, r);
@@ -276,7 +276,7 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
 
   /** Hands a hash to the API. A refusal after a send is a stop that names the hash and says not to send it again. */
   const submit = async (stepId: string, hash: string): Promise<string | undefined> => {
-    const r = await deps.call((m, ownerToken) => m.submit({ path: { requestId: rid, stepId }, body: { kind: "transaction", txHash: hash, wallet: null } }, { ownerToken }));
+    const r = await deps.call((m, ownerToken) => m.requests.steps.submit({ path: { requestId: rid, stepId }, body: { kind: "transaction", txHash: hash, wallet: null } }, { ownerToken }));
     if (r.ok) {
       request = r.body;
       return undefined;
@@ -286,7 +286,7 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
 
   /** Reads the request again and holds it to the intent; a refusal says nothing more was sent. */
   const refresh = async (): Promise<string | undefined> => {
-    const r = await deps.call((m, ownerToken) => m.status({ path: { requestId: rid } }, { ownerToken }));
+    const r = await deps.call((m, ownerToken) => m.requests.get({ path: { requestId: rid } }, { ownerToken }));
     if (!r.ok) return failure(`Request ${rid} could not be read`, r).message;
     request = r.body;
     return undefined;

@@ -46,7 +46,7 @@ export function chainOf(p: VaultProduct): { chain: ChainKey | null; chainId: num
 
 /** The vaults the API lists now. A list that cannot be read is an error, never an empty list. */
 export async function vaultProducts(mcp: McpClient): Promise<Product[]> {
-  const r = await mcp.products({});
+  const r = await mcp.products.list({});
   if (!r.ok) throw failure("The vault list could not be read from the Tempora API", r);
   return r.body.products.filter((p) => p.kind === "vault");
 }
@@ -127,9 +127,9 @@ export async function vaultProduct(mcp: McpClient, vault: string | undefined, ch
       return undefined;
     }
   };
-  let r = await mcp.product({ path: { id } });
+  let r = await mcp.products.get({ path: { id } });
   // Not on the chain named: asked again by the address alone, so a vault on another chain is refused as one.
-  if (!r.ok && r.status === 404 && vault !== undefined && id !== vault) r = await mcp.product({ path: { id: vault } });
+  if (!r.ok && r.status === 404 && vault !== undefined && id !== vault) r = await mcp.products.get({ path: { id: vault } });
   if (!r.ok) {
     if (r.status !== 404) throw failure(`The vault ${vault ?? `default on ${key}`} could not be read from the Tempora API`, r);
     if (vault === undefined) {
