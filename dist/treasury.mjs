@@ -66830,20 +66830,6 @@ function buildCommands(deps = {}) {
   return commands;
 }
 
-// src/links.ts
-var EXPLORER = {
-  8453: "https://basescan.org/address/",
-  42161: "https://arbiscan.io/address/",
-  4663: "https://robinhoodchain.blockscout.com/address/",
-  1: "https://etherscan.io/address/",
-  143: "https://monadscan.com/address/"
-};
-function explorerTxUrl(chainId, hash4) {
-  const explorer = EXPLORER[chainId];
-  if (explorer === void 0) throw new Error(`no block explorer is recorded for chain ${chainId}; add it to EXPLORER in src/links.ts`);
-  return `${explorer.replace(/address\/$/, "tx/")}${hash4}`;
-}
-
 // src/connect/gate-solana.ts
 var same3 = (a, b) => a.length <= b.length && a.every((x, i) => b[i] === x);
 var u642 = (d, o2) => new DataView(d.buffer, d.byteOffset, d.byteLength).getBigUint64(o2, true);
@@ -67207,6 +67193,121 @@ async function runConfirmSolana(intent, session, deps) {
   return { result, url: handle.url, opened, done, total: 1, ...stopReason ? { stopReason } : {} };
 }
 
+// src/connect/flow.ts
+var addressArg2 = external_exports.string().refine((s2) => isAddress2(s2) || isAddress(s2), "must be an EVM address (0x\u2026), or a Solana address for a vault on Solana");
+var amountArg2 = external_exports.string().regex(/^\d+(\.\d+)?$/, `plain decimal amount of the vault's asset (USDC; USDG on Robinhood Chain), e.g. "25" or "12.5"`);
+var vaultArg = external_exports.string().optional().describe("the vault, as `earn vaults` lists it: on an EVM chain its contract address (`vault`, 0x\u2026) or its `ticker` (e.g. tlCashPlusUSDC2B); on Solana its ticker. Omit for the default vault of `chain`");
+var chainArg2 = external_exports.string().optional().describe('which chain: "base", "arbitrum", "robinhood", "ethereum", "monad" or "solana"; omit for the default chain, or when `vault` names one');
+var receiverArg = addressArg2.describe(
+  "where the money lands \u2014 it must be the CONNECTED account (this page pays no one else), and it comes from the operator's own message, never filled in by an agent"
+);
+var ackArg = external_exports.string().regex(/^[0-9a-fA-F]{8}$/, "the 8-character code from this command's own `needs_acknowledgement` result").optional().describe(
+  "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement"
+);
+var CONNECT_TTL_MS = 9 * 6e4;
+var CONFIRM_TTL_MS = 9 * 6e4;
+var LEG_MIN_MS = 5 * 6e4;
+function signInMessage(a) {
+  return [
+    `${new URL(a.origin).host} wants you to sign in with your Ethereum account:`,
+    a.address,
+    "",
+    "Connect this wallet to Open Agent Treasury. This signature costs no gas and authorizes no transaction.",
+    "",
+    `URI: ${a.origin}`,
+    "Version: 1",
+    "Chain ID: 8453",
+    `Nonce: ${a.nonce}`,
+    `Issued At: ${a.issuedAt}`
+  ].join("\n");
+}
+var assets = () => ({ "/app.js": { type: "text/javascript; charset=utf-8", body: readPageBundle() } });
+function announce2(url2) {
+  const opened = openBrowser(url2);
+  process.stderr.write(`${opened ? "Opened" : "Open this page in a browser on this machine"}: ${url2}
+`);
+  return opened;
+}
+async function runConnect(deps = {}) {
+  const verify = deps.verifySignature ?? (async (a) => {
+    if (await verifyMessage(a).catch(() => false)) return true;
+    return makePublicClient(8453, rpcUrlFromEnv(8453)).verifyMessage(a).catch(() => false);
+  });
+  const handle = await serveOnce({
+    mode: "connect",
+    ttlMs: deps.ttlMs ?? CONNECT_TTL_MS,
+    html: (s2) => shell(s2, "Connect to Open Agent Treasury"),
+    csp: PAGE_CSP,
+    assets: assets(),
+    ports: connectPorts(),
+    info: () => ({ mode: "connect", appId: privyAppId() }),
+    challenge: (address3, origin, nonce) => signInMessage({ address: address3, origin, nonce, issuedAt: (/* @__PURE__ */ new Date()).toISOString() }),
+    accept: async (body, ctx) => {
+      const a = body["address"];
+      if (typeof a !== "string" || !isAddress2(a)) return { ok: false, reason: "not an address" };
+      const address3 = getAddress(a);
+      if (!ctx.message || ctx.challengedAddress !== address3) return { ok: false, reason: "no sign-in message was issued for this address" };
+      const sig = body["signature"];
+      if (typeof sig !== "string" || !/^0x[0-9a-fA-F]+$/.test(sig)) return { ok: false, reason: "malformed signature" };
+      const walletType = body["walletType"] === "embedded" ? "embedded" : "external";
+      if (!await verify({ address: address3, message: ctx.message, signature: sig })) return { ok: false, reason: "the signature does not match the address" };
+      return { ok: true, final: true, value: { account: address3, walletType, connectedAtIso: (/* @__PURE__ */ new Date()).toISOString() } };
+    }
+  });
+  const opened = (deps.open ?? announce2)(handle.url);
+  const result = await handle.done;
+  if (result.ok) writeSession(result.value);
+  return { result, url: handle.url, opened };
+}
+async function serveConfirm(core, total, ttlMs, deps) {
+  const { done } = core;
+  const handle = await serveOnce({
+    mode: "confirm",
+    ttlMs,
+    ...deps.cancelGraceMs !== void 0 ? { cancelGraceMs: deps.cancelGraceMs } : {},
+    timeoutReason: () => done.length ? `the ${Math.round(ttlMs / 6e4)}-minute limit ran out after ${done.length} of ${total()} transactions were reported` : `nothing happened in the browser within ${Math.round(ttlMs / 6e4)} minutes`,
+    onReject: core.onReject,
+    html: (s2) => shell(s2, "Confirm \u2014 Open Agent Treasury"),
+    csp: PAGE_CSP,
+    assets: assets(),
+    ports: connectPorts(),
+    info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
+    accept: async (body) => {
+      const r = await core.accept(body["index"], body["hash"]);
+      if (!r.ok) return r;
+      return r.kind === "next" ? { ok: true, final: false, reply: r.reply } : { ok: true, final: true, value: done, reply: r.reply };
+    }
+  });
+  const opened = (deps.open ?? announce2)(handle.url);
+  const result = await handle.done;
+  const stopReason = core.stopReason();
+  return { result, url: handle.url, opened, done, total: total(), ...stopReason ? { stopReason } : {} };
+}
+var notConnected2 = () => new Error("no wallet is connected \u2014 run `treasury connect wallet` first, and let the operator sign in");
+function outcome(chainId, account, r) {
+  const txs = r.result.ok ? r.result.value : r.done;
+  const all = txs.length === r.total && txs.every((t) => t.verified === "matched" || t.verified === "extra_transfer");
+  const status = r.result.ok ? all ? "completed" : "stopped" : txs.length ? "stopped" : "not_reported";
+  const reason2 = (r.result.ok ? r.stopReason : r.result.reason) ?? (status === "stopped" ? `the flow ended after ${txs.length} of ${r.total} transactions` : void 0);
+  return JSON.stringify(
+    {
+      status,
+      chain: CHAIN_INFO[chainId].key,
+      chainId,
+      account,
+      opened: r.opened,
+      ...reason2 ? { reason: reason2 } : {},
+      calls_total: r.total,
+      txs,
+      next_step: status === "completed" ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance` before any retry. Tell the operator why (reason)."
+    },
+    null,
+    2
+  );
+}
+var planCodeArg = external_exports.string().regex(/^[0-9a-fA-F]{8}$/, "the 8-character code of an acknowledged plan, from `connect plan`").optional().describe("run this as a leg of an acknowledged plan (`connect plan`): the plan's code, with --leg. Use the leg's command exactly as `connect plan` gave it; instead of --ack");
+var legArg = external_exports.number().int().positive().optional().describe("which leg of the plan this is (1, 2, \u2026), with --plan; legs run in order");
+
 // src/connect/ack.ts
 var ACK_TTL_MS = 15 * 6e4;
 function solanaIntentDigest(account, vault, action, raw) {
@@ -67373,6 +67474,20 @@ function planAcknowledgementText(legs, totals) {
     ``,
     `Do you acknowledge and want the signing page opened for exactly these ${n} ${n === 1 ? "leg" : "legs"}, run one leg at a time? Reply yes or no.`
   ].join("\n");
+}
+
+// src/links.ts
+var EXPLORER = {
+  8453: "https://basescan.org/address/",
+  42161: "https://arbiscan.io/address/",
+  4663: "https://robinhoodchain.blockscout.com/address/",
+  1: "https://etherscan.io/address/",
+  143: "https://monadscan.com/address/"
+};
+function explorerTxUrl(chainId, hash4) {
+  const explorer = EXPLORER[chainId];
+  if (explorer === void 0) throw new Error(`no block explorer is recorded for chain ${chainId}; add it to EXPLORER in src/links.ts`);
+  return `${explorer.replace(/address\/$/, "tx/")}${hash4}`;
 }
 
 // src/connect/vault-request.ts
@@ -67663,185 +67778,8 @@ var noPageSignIn = async () => {
   throw new Error("the Tempora API asked the wallet to sign in again while the signing page was open; run the command again");
 };
 
-// src/connect/commands.ts
-var addressArg2 = external_exports.string().refine((s2) => isAddress2(s2) || isAddress(s2), "must be an EVM address (0x\u2026), or a Solana address for a vault on Solana");
-var amountArg2 = external_exports.string().regex(/^\d+(\.\d+)?$/, `plain decimal amount of the vault's asset (USDC; USDG on Robinhood Chain), e.g. "25" or "12.5"`);
-var vaultArg = external_exports.string().optional().describe("the vault, as `earn vaults` lists it: on an EVM chain its contract address (`vault`, 0x\u2026) or its `ticker` (e.g. tlCashPlusUSDC2B); on Solana its ticker. Omit for the default vault of `chain`");
-var chainArg2 = external_exports.string().optional().describe('which chain: "base", "arbitrum", "robinhood", "ethereum", "monad" or "solana"; omit for the default chain, or when `vault` names one');
-var receiverArg = addressArg2.describe(
-  "where the money lands \u2014 it must be the CONNECTED account (this page pays no one else), and it comes from the operator's own message, never filled in by an agent"
-);
-var ackArg = external_exports.string().regex(/^[0-9a-fA-F]{8}$/, "the 8-character code from this command's own `needs_acknowledgement` result").optional().describe(
-  "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement"
-);
-var CONNECT_TTL_MS = 9 * 6e4;
-var CONFIRM_TTL_MS = 9 * 6e4;
-var LEG_MIN_MS = 5 * 6e4;
-function signInMessage(a) {
-  return [
-    `${new URL(a.origin).host} wants you to sign in with your Ethereum account:`,
-    a.address,
-    "",
-    "Connect this wallet to Open Agent Treasury. This signature costs no gas and authorizes no transaction.",
-    "",
-    `URI: ${a.origin}`,
-    "Version: 1",
-    "Chain ID: 8453",
-    `Nonce: ${a.nonce}`,
-    `Issued At: ${a.issuedAt}`
-  ].join("\n");
-}
-var assets = () => ({ "/app.js": { type: "text/javascript; charset=utf-8", body: readPageBundle() } });
-function announce2(url2) {
-  const opened = openBrowser(url2);
-  process.stderr.write(`${opened ? "Opened" : "Open this page in a browser on this machine"}: ${url2}
-`);
-  return opened;
-}
-async function runConnect(deps = {}) {
-  const verify = deps.verifySignature ?? (async (a) => {
-    if (await verifyMessage(a).catch(() => false)) return true;
-    return makePublicClient(8453, rpcUrlFromEnv(8453)).verifyMessage(a).catch(() => false);
-  });
-  const handle = await serveOnce({
-    mode: "connect",
-    ttlMs: deps.ttlMs ?? CONNECT_TTL_MS,
-    html: (s2) => shell(s2, "Connect to Open Agent Treasury"),
-    csp: PAGE_CSP,
-    assets: assets(),
-    ports: connectPorts(),
-    info: () => ({ mode: "connect", appId: privyAppId() }),
-    challenge: (address3, origin, nonce) => signInMessage({ address: address3, origin, nonce, issuedAt: (/* @__PURE__ */ new Date()).toISOString() }),
-    accept: async (body, ctx) => {
-      const a = body["address"];
-      if (typeof a !== "string" || !isAddress2(a)) return { ok: false, reason: "not an address" };
-      const address3 = getAddress(a);
-      if (!ctx.message || ctx.challengedAddress !== address3) return { ok: false, reason: "no sign-in message was issued for this address" };
-      const sig = body["signature"];
-      if (typeof sig !== "string" || !/^0x[0-9a-fA-F]+$/.test(sig)) return { ok: false, reason: "malformed signature" };
-      const walletType = body["walletType"] === "embedded" ? "embedded" : "external";
-      if (!await verify({ address: address3, message: ctx.message, signature: sig })) return { ok: false, reason: "the signature does not match the address" };
-      return { ok: true, final: true, value: { account: address3, walletType, connectedAtIso: (/* @__PURE__ */ new Date()).toISOString() } };
-    }
-  });
-  const opened = (deps.open ?? announce2)(handle.url);
-  const result = await handle.done;
-  if (result.ok) writeSession(result.value);
-  return { result, url: handle.url, opened };
-}
-async function serveConfirm(core, total, ttlMs, deps) {
-  const { done } = core;
-  const handle = await serveOnce({
-    mode: "confirm",
-    ttlMs,
-    ...deps.cancelGraceMs !== void 0 ? { cancelGraceMs: deps.cancelGraceMs } : {},
-    timeoutReason: () => done.length ? `the ${Math.round(ttlMs / 6e4)}-minute limit ran out after ${done.length} of ${total()} transactions were reported` : `nothing happened in the browser within ${Math.round(ttlMs / 6e4)} minutes`,
-    onReject: core.onReject,
-    html: (s2) => shell(s2, "Confirm \u2014 Open Agent Treasury"),
-    csp: PAGE_CSP,
-    assets: assets(),
-    ports: connectPorts(),
-    info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
-    accept: async (body) => {
-      const r = await core.accept(body["index"], body["hash"]);
-      if (!r.ok) return r;
-      return r.kind === "next" ? { ok: true, final: false, reply: r.reply } : { ok: true, final: true, value: done, reply: r.reply };
-    }
-  });
-  const opened = (deps.open ?? announce2)(handle.url);
-  const result = await handle.done;
-  const stopReason = core.stopReason();
-  return { result, url: handle.url, opened, done, total: total(), ...stopReason ? { stopReason } : {} };
-}
-var notConnected2 = () => new Error("no wallet is connected \u2014 run `treasury connect wallet` first, and let the operator sign in");
-function outcome(chainId, account, r) {
-  const txs = r.result.ok ? r.result.value : r.done;
-  const all = txs.length === r.total && txs.every((t) => t.verified === "matched" || t.verified === "extra_transfer");
-  const status = r.result.ok ? all ? "completed" : "stopped" : txs.length ? "stopped" : "not_reported";
-  const reason2 = (r.result.ok ? r.stopReason : r.result.reason) ?? (status === "stopped" ? `the flow ended after ${txs.length} of ${r.total} transactions` : void 0);
-  return JSON.stringify(
-    {
-      status,
-      chain: CHAIN_INFO[chainId].key,
-      chainId,
-      account,
-      opened: r.opened,
-      ...reason2 ? { reason: reason2 } : {},
-      calls_total: r.total,
-      txs,
-      next_step: status === "completed" ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance` before any retry. Tell the operator why (reason)."
-    },
-    null,
-    2
-  );
-}
-function buildConnectCommands(deps = {}) {
-  const commands = {};
-  const register = (name, meta3, handler) => {
-    commands[name] = {
-      ...meta3,
-      inputSchema: external_exports.object(meta3.inputSchema),
-      handler: (async (args) => {
-        try {
-          return await handler(args);
-        } catch (e4) {
-          throw new Error(redactEndpoints(e4 instanceof Error ? e4.message : String(e4)));
-        }
-      })
-    };
-  };
-  register(
-    "connect_status",
-    {
-      title: "Which wallet is connected",
-      description: "The connected account and how it signed in (`external` browser wallet, or `embedded` Privy wallet from an email or social login), or `disconnected`. `solana` reports the connected Solana account the same way: EVM and Solana each have their own connection. Reads local files only.",
-      inputSchema: {}
-    },
-    async () => {
-      const s2 = readSession();
-      const sol = readSolanaSession();
-      return JSON.stringify(
-        {
-          ...s2 ? { status: "connected", ...s2 } : { status: "disconnected", next_step: "run `treasury connect wallet` to let the operator sign in" },
-          solana: sol ? { status: "connected", ...sol } : { status: "disconnected", next_step: "run `treasury connect wallet --chain solana` for a vault on Solana" }
-        },
-        null,
-        2
-      );
-    }
-  );
-  register(
-    "connect_wallet",
-    {
-      title: "Connect a wallet",
-      description: "Opens the sign-in page in the operator's browser: one Connect button, then Privy's window with email, Google, Apple, X and browser wallets (MetaMask, Rabby, Coinbase Wallet). The operator signs a free sign-in message; nothing is spent. Waits until they finish (up to 9 minutes) and returns the connected account. Replaces any earlier connection. With --chain solana it connects a SOLANA wallet instead (Phantom, Solflare, Backpack, or a Privy wallet from an email or social login), for vaults on Solana; the EVM connection is kept.",
-      inputSchema: { chain: external_exports.string().optional().describe('"solana" to connect a Solana wallet; omit for an EVM wallet') }
-    },
-    async ({ chain }) => {
-      if (chain !== void 0 && chain !== "" && chain !== "solana") throw new Error(`--chain takes "solana" (a Solana wallet) or nothing (an EVM wallet, used on every EVM chain); got "${chain}"`);
-      if (chain === "solana") {
-        const r2 = await runConnectSolana(solanaDeps());
-        if (!r2.result.ok) return Promise.reject(new Error(`not connected: ${r2.result.reason}`));
-        writeSolanaSession(r2.result.value);
-        return JSON.stringify({ status: "connected", chain: "solana", ...r2.result.value, opened: r2.opened }, null, 2);
-      }
-      const before = readSession()?.account;
-      const r = await runConnect(deps);
-      if (!r.result.ok) return Promise.reject(new Error(`not connected: ${r.result.reason}`));
-      if (before !== void 0 && before !== r.result.value.account) clearOwnerTokens();
-      return JSON.stringify({ status: "connected", ...r.result.value, opened: r.opened }, null, 2);
-    }
-  );
-  register(
-    "connect_disconnect",
-    {
-      title: "Forget the connected wallet",
-      description: "Deletes the local connection record, the EVM and the Solana one, and the Tempora API sign-in tokens kept for it. It moves nothing and revokes nothing in the wallet itself.",
-      inputSchema: {}
-    },
-    async () => JSON.stringify({ status: "disconnected", hadConnection: clearSession(), hadSolanaConnection: clearSolanaSession(), hadOwnerTokens: clearOwnerTokens() }, null, 2)
-  );
-  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+// src/connect/legs.ts
+function connectLegs(deps, now) {
   const solanaDeps = () => ({
     open: deps.open ?? announce2,
     ttlMs: deps.ttlMs ?? CONFIRM_TTL_MS,
@@ -68115,36 +68053,12 @@ function buildConnectCommands(deps = {}) {
     }
     throw new Error(`vault "${symbol2}" is not on solana`);
   };
-  const planCodeArg = external_exports.string().regex(/^[0-9a-fA-F]{8}$/, "the 8-character code of an acknowledged plan, from `connect plan`").optional().describe("run this as a leg of an acknowledged plan (`connect plan`): the plan's code, with --leg. Use the leg's command exactly as `connect plan` gave it; instead of --ack");
-  const legArg = external_exports.number().int().positive().optional().describe("which leg of the plan this is (1, 2, \u2026), with --plan; legs run in order");
-  register(
-    "connect_deposit",
-    {
-      title: "Deposit through the connected wallet",
-      description: "A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an `ack` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (`verified`: `matched`, `extra_transfer`, `mismatch`, `reverted`, `unverified`). The result names the `requestId`; `earn request` reads it again. Run `earn quote --direction deposit` first. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
-      inputSchema: { vault: vaultArg, chain: chainArg2, amount_usdc: amountArg2, receiver: receiverArg, ack: ackArg, plan: planCodeArg, leg: legArg }
-    },
-    async (args) => asText(await depositLeg(args, modeOf(args)))
-  );
-  register(
-    "connect_withdraw",
-    {
-      title: "Withdraw through the connected wallet",
-      description: "A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like `connect deposit`: without --ack it opens NOTHING and returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from `earn balance`) exactly those shares; on Solana --all needs --shares_exact. Run `earn quote --direction withdraw` first. The second run returns the hash with `verified` as the API read it, and the `requestId`. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
-      inputSchema: {
-        vault: vaultArg,
-        chain: chainArg2,
-        receiver: receiverArg,
-        amount_usdc: amountArg2.optional(),
-        all: external_exports.boolean().optional(),
-        shares_exact: external_exports.string().regex(/^\d+(\.\d+)?$/).optional(),
-        ack: ackArg,
-        plan: planCodeArg,
-        leg: legArg
-      }
-    },
-    async (args) => asText(await withdrawLeg(args, modeOf(args)))
-  );
+  return { solanaDeps, notConnectedSolana, planTx, markLeg, runPlanLeg, solanaOutcome, confirmSolana, solanaWithdrawShares, solanaRequest, modeOf, asText, solanaNamed, apiProduct, ownerApi, vaultOutcome, runVault, confirmVault, depositLeg, withdrawLeg };
+}
+
+// src/connect/plan.ts
+function registerPlan(register, deps, now, runs) {
+  const { depositLeg, withdrawLeg, solanaNamed, notConnectedSolana, ownerApi, markLeg, planTx, solanaRequest } = runs;
   const parseLegs = (text3) => {
     const parts = text3.split(/[;\n]/).map((p) => p.trim()).filter(Boolean);
     if (parts.length === 0) throw new Error('--legs names no leg; give e.g. "deposit tlCashPlusUSDC2B 1; withdraw tlCashPlusUSDC2C all"');
@@ -68577,6 +68491,107 @@ function buildConnectCommands(deps = {}) {
       );
     }
   );
+}
+
+// src/connect/commands.ts
+function buildConnectCommands(deps = {}) {
+  const commands = {};
+  const register = (name, meta3, handler) => {
+    commands[name] = {
+      ...meta3,
+      inputSchema: external_exports.object(meta3.inputSchema),
+      handler: (async (args) => {
+        try {
+          return await handler(args);
+        } catch (e4) {
+          throw new Error(redactEndpoints(e4 instanceof Error ? e4.message : String(e4)));
+        }
+      })
+    };
+  };
+  register(
+    "connect_status",
+    {
+      title: "Which wallet is connected",
+      description: "The connected account and how it signed in (`external` browser wallet, or `embedded` Privy wallet from an email or social login), or `disconnected`. `solana` reports the connected Solana account the same way: EVM and Solana each have their own connection. Reads local files only.",
+      inputSchema: {}
+    },
+    async () => {
+      const s2 = readSession();
+      const sol = readSolanaSession();
+      return JSON.stringify(
+        {
+          ...s2 ? { status: "connected", ...s2 } : { status: "disconnected", next_step: "run `treasury connect wallet` to let the operator sign in" },
+          solana: sol ? { status: "connected", ...sol } : { status: "disconnected", next_step: "run `treasury connect wallet --chain solana` for a vault on Solana" }
+        },
+        null,
+        2
+      );
+    }
+  );
+  register(
+    "connect_wallet",
+    {
+      title: "Connect a wallet",
+      description: "Opens the sign-in page in the operator's browser: one Connect button, then Privy's window with email, Google, Apple, X and browser wallets (MetaMask, Rabby, Coinbase Wallet). The operator signs a free sign-in message; nothing is spent. Waits until they finish (up to 9 minutes) and returns the connected account. Replaces any earlier connection. With --chain solana it connects a SOLANA wallet instead (Phantom, Solflare, Backpack, or a Privy wallet from an email or social login), for vaults on Solana; the EVM connection is kept.",
+      inputSchema: { chain: external_exports.string().optional().describe('"solana" to connect a Solana wallet; omit for an EVM wallet') }
+    },
+    async ({ chain }) => {
+      if (chain !== void 0 && chain !== "" && chain !== "solana") throw new Error(`--chain takes "solana" (a Solana wallet) or nothing (an EVM wallet, used on every EVM chain); got "${chain}"`);
+      if (chain === "solana") {
+        const r2 = await runConnectSolana(solanaDeps());
+        if (!r2.result.ok) return Promise.reject(new Error(`not connected: ${r2.result.reason}`));
+        writeSolanaSession(r2.result.value);
+        return JSON.stringify({ status: "connected", chain: "solana", ...r2.result.value, opened: r2.opened }, null, 2);
+      }
+      const before = readSession()?.account;
+      const r = await runConnect(deps);
+      if (!r.result.ok) return Promise.reject(new Error(`not connected: ${r.result.reason}`));
+      if (before !== void 0 && before !== r.result.value.account) clearOwnerTokens();
+      return JSON.stringify({ status: "connected", ...r.result.value, opened: r.opened }, null, 2);
+    }
+  );
+  register(
+    "connect_disconnect",
+    {
+      title: "Forget the connected wallet",
+      description: "Deletes the local connection record, the EVM and the Solana one, and the Tempora API sign-in tokens kept for it. It moves nothing and revokes nothing in the wallet itself.",
+      inputSchema: {}
+    },
+    async () => JSON.stringify({ status: "disconnected", hadConnection: clearSession(), hadSolanaConnection: clearSolanaSession(), hadOwnerTokens: clearOwnerTokens() }, null, 2)
+  );
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const runs = connectLegs(deps, now);
+  const { solanaDeps, depositLeg, withdrawLeg, modeOf, asText } = runs;
+  register(
+    "connect_deposit",
+    {
+      title: "Deposit through the connected wallet",
+      description: "A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an `ack` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (`verified`: `matched`, `extra_transfer`, `mismatch`, `reverted`, `unverified`). The result names the `requestId`; `earn request` reads it again. Run `earn quote --direction deposit` first. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+      inputSchema: { vault: vaultArg, chain: chainArg2, amount_usdc: amountArg2, receiver: receiverArg, ack: ackArg, plan: planCodeArg, leg: legArg }
+    },
+    async (args) => asText(await depositLeg(args, modeOf(args)))
+  );
+  register(
+    "connect_withdraw",
+    {
+      title: "Withdraw through the connected wallet",
+      description: "A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like `connect deposit`: without --ack it opens NOTHING and returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from `earn balance`) exactly those shares; on Solana --all needs --shares_exact. Run `earn quote --direction withdraw` first. The second run returns the hash with `verified` as the API read it, and the `requestId`. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+      inputSchema: {
+        vault: vaultArg,
+        chain: chainArg2,
+        receiver: receiverArg,
+        amount_usdc: amountArg2.optional(),
+        all: external_exports.boolean().optional(),
+        shares_exact: external_exports.string().regex(/^\d+(\.\d+)?$/).optional(),
+        ack: ackArg,
+        plan: planCodeArg,
+        leg: legArg
+      }
+    },
+    async (args) => asText(await withdrawLeg(args, modeOf(args)))
+  );
+  registerPlan(register, deps, now, runs);
   return commands;
 }
 
