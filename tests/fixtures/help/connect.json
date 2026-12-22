@@ -1,0 +1,375 @@
+{
+  "top": {
+    "usage": "treasury connect <command> [--flag value …]",
+    "commands": [
+      {
+        "command": "connect status",
+        "tool": "connect_status",
+        "title": "Which wallet is connected",
+        "description": "The connected account and how it signed in (`external` browser wallet, or `embedded` Privy wallet from an email or social login), or `disconnected`. `solana` reports the connected Solana account the same way: EVM and Solana each have their own connection. Reads local files only.",
+        "flags": []
+      },
+      {
+        "command": "connect wallet",
+        "tool": "connect_wallet",
+        "title": "Connect a wallet",
+        "description": "Opens the sign-in page in the operator's browser: one Connect button, then Privy's window with email, Google, Apple, X and browser wallets (MetaMask, Rabby, Coinbase Wallet). The operator signs a free sign-in message; nothing is spent. Waits until they finish (up to 9 minutes) and returns the connected account. Replaces any earlier connection. With --chain solana it connects a SOLANA wallet instead (Phantom, Solflare, Backpack, or a Privy wallet from an email or social login), for vaults on Solana; the EVM connection is kept.",
+        "flags": [
+          {
+            "flag": "--chain",
+            "type": "string",
+            "required": false,
+            "description": "\"solana\" to connect a Solana wallet; omit for an EVM wallet"
+          }
+        ]
+      },
+      {
+        "command": "connect disconnect",
+        "tool": "connect_disconnect",
+        "title": "Forget the connected wallet",
+        "description": "Deletes the local connection record, the EVM and the Solana one, and the Tempora API sign-in tokens kept for it. It moves nothing and revokes nothing in the wallet itself.",
+        "flags": []
+      },
+      {
+        "command": "connect deposit",
+        "tool": "connect_deposit",
+        "title": "Deposit through the connected wallet",
+        "description": "A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an `ack` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (`verified`: `matched`, `extra_transfer`, `mismatch`, `reverted`, `unverified`). The result names the `requestId`; `earn request` reads it again. Run `earn quote --direction deposit` first. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+        "flags": [
+          {
+            "flag": "--vault",
+            "type": "string",
+            "required": false,
+            "description": "the vault, as `earn vaults` lists it: on an EVM chain its contract address (`vault`, 0x…) or its `ticker` (e.g. tlCashPlusUSDC2B); on Solana its ticker. Omit for the default vault of `chain`"
+          },
+          {
+            "flag": "--chain",
+            "type": "string",
+            "required": false,
+            "description": "which chain: \"base\", \"arbitrum\", \"robinhood\", \"ethereum\", \"monad\" or \"solana\"; omit for the default chain, or when `vault` names one"
+          },
+          {
+            "flag": "--amount_usdc",
+            "type": "string",
+            "required": true,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          {
+            "flag": "--receiver",
+            "type": "string",
+            "required": true,
+            "description": "where the money lands — it must be the CONNECTED account (this page pays no one else), and it comes from the operator's own message, never filled in by an agent"
+          },
+          {
+            "flag": "--ack",
+            "type": "string",
+            "required": false,
+            "description": "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement",
+            "pattern": "^[0-9a-fA-F]{8}$"
+          },
+          {
+            "flag": "--plan",
+            "type": "string",
+            "required": false,
+            "description": "run this as a leg of an acknowledged plan (`connect plan`): the plan's code, with --leg. Use the leg's command exactly as `connect plan` gave it; instead of --ack",
+            "pattern": "^[0-9a-fA-F]{8}$"
+          },
+          {
+            "flag": "--leg",
+            "type": "number",
+            "required": false,
+            "description": "which leg of the plan this is (1, 2, …), with --plan; legs run in order",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          }
+        ]
+      },
+      {
+        "command": "connect withdraw",
+        "tool": "connect_withdraw",
+        "title": "Withdraw through the connected wallet",
+        "description": "A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like `connect deposit`: without --ack it opens NOTHING and returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from `earn balance`) exactly those shares; on Solana --all needs --shares_exact. Run `earn quote --direction withdraw` first. The second run returns the hash with `verified` as the API read it, and the `requestId`. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+        "flags": [
+          {
+            "flag": "--vault",
+            "type": "string",
+            "required": false,
+            "description": "the vault, as `earn vaults` lists it: on an EVM chain its contract address (`vault`, 0x…) or its `ticker` (e.g. tlCashPlusUSDC2B); on Solana its ticker. Omit for the default vault of `chain`"
+          },
+          {
+            "flag": "--chain",
+            "type": "string",
+            "required": false,
+            "description": "which chain: \"base\", \"arbitrum\", \"robinhood\", \"ethereum\", \"monad\" or \"solana\"; omit for the default chain, or when `vault` names one"
+          },
+          {
+            "flag": "--receiver",
+            "type": "string",
+            "required": true,
+            "description": "where the money lands — it must be the CONNECTED account (this page pays no one else), and it comes from the operator's own message, never filled in by an agent"
+          },
+          {
+            "flag": "--amount_usdc",
+            "type": "string",
+            "required": false,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          {
+            "flag": "--all",
+            "type": "boolean",
+            "required": false,
+            "takesValue": false
+          },
+          {
+            "flag": "--shares_exact",
+            "type": "string",
+            "required": false,
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          {
+            "flag": "--ack",
+            "type": "string",
+            "required": false,
+            "description": "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement",
+            "pattern": "^[0-9a-fA-F]{8}$"
+          },
+          {
+            "flag": "--plan",
+            "type": "string",
+            "required": false,
+            "description": "run this as a leg of an acknowledged plan (`connect plan`): the plan's code, with --leg. Use the leg's command exactly as `connect plan` gave it; instead of --ack",
+            "pattern": "^[0-9a-fA-F]{8}$"
+          },
+          {
+            "flag": "--leg",
+            "type": "number",
+            "required": false,
+            "description": "which leg of the plan this is (1, 2, …), with --plan; legs run in order",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          }
+        ]
+      },
+      {
+        "command": "connect plan",
+        "tool": "connect_plan",
+        "title": "One acknowledgement for several deposits and withdrawals",
+        "description": "For a request that moves money in more than one vault (any mix of deposits and withdrawals, across chains): ONE acknowledgement for the whole plan instead of one per vault. Runs twice, like `connect deposit`. Pass --legs, e.g. \"deposit tlCashPlusUSDC2B 25; withdraw tlCashPlusUSDC2C all\" (each leg \"deposit <vault> <amount>\" or \"withdraw <vault> <amount|all>\"; on an EVM chain \"all\" withdraws the whole position when the leg runs, on Solana the share balance read now). Without --ack it opens NOTHING: every leg is built and checked as its own run would be, and it returns `needs_acknowledgement` with ONE `acknowledgement` covering every leg, to post to the operator word for word, and an `ack` code. Only after the operator replies yes, run it again with the same --legs and --ack <code>: that records the yes, opens nothing, and returns each leg's exact command. Then run `connect plan --run`: one signing page walks every leg in order, EVM and Solana legs alike (a leg can also run on a page of its own, as `connect deposit|withdraw … --plan <code> --leg <n>`, which is each leg's `command`). A leg that does not complete ends the plan. --status (alone) reports the plan's legs and their transactions. Each EVM and Solana leg needs that family's wallet connected; money lands only in the connected account.",
+        "flags": [
+          {
+            "flag": "--legs",
+            "type": "string",
+            "required": false,
+            "description": "the plan, in order: legs separated by \";\", each \"deposit <vault> <amount>\" or \"withdraw <vault> <amount|all>\" — each vault by its contract address or its ticker, as `earn vaults` lists them; amounts the operator chose"
+          },
+          {
+            "flag": "--ack",
+            "type": "string",
+            "required": false,
+            "description": "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement",
+            "pattern": "^[0-9a-fA-F]{8}$"
+          },
+          {
+            "flag": "--status",
+            "type": "boolean",
+            "required": false,
+            "takesValue": false,
+            "description": "report the current plan and each leg's status and transactions; reads a local file only"
+          },
+          {
+            "flag": "--run",
+            "type": "boolean",
+            "required": false,
+            "takesValue": false,
+            "description": "open ONE signing page for every leg of the acknowledged plan (EVM and Solana legs), instead of one page per leg; returns `in_progress` when the shell's time limit is near: run it again and the operator's open page carries on"
+          }
+        ]
+      }
+    ]
+  },
+  "each": {
+    "connect_status": {
+      "command": "connect status",
+      "tool": "connect_status",
+      "title": "Which wallet is connected",
+      "description": "The connected account and how it signed in (`external` browser wallet, or `embedded` Privy wallet from an email or social login), or `disconnected`. `solana` reports the connected Solana account the same way: EVM and Solana each have their own connection. Reads local files only.",
+      "flags": []
+    },
+    "connect_wallet": {
+      "command": "connect wallet",
+      "tool": "connect_wallet",
+      "title": "Connect a wallet",
+      "description": "Opens the sign-in page in the operator's browser: one Connect button, then Privy's window with email, Google, Apple, X and browser wallets (MetaMask, Rabby, Coinbase Wallet). The operator signs a free sign-in message; nothing is spent. Waits until they finish (up to 9 minutes) and returns the connected account. Replaces any earlier connection. With --chain solana it connects a SOLANA wallet instead (Phantom, Solflare, Backpack, or a Privy wallet from an email or social login), for vaults on Solana; the EVM connection is kept.",
+      "flags": [
+        {
+          "flag": "--chain",
+          "type": "string",
+          "required": false,
+          "description": "\"solana\" to connect a Solana wallet; omit for an EVM wallet"
+        }
+      ]
+    },
+    "connect_disconnect": {
+      "command": "connect disconnect",
+      "tool": "connect_disconnect",
+      "title": "Forget the connected wallet",
+      "description": "Deletes the local connection record, the EVM and the Solana one, and the Tempora API sign-in tokens kept for it. It moves nothing and revokes nothing in the wallet itself.",
+      "flags": []
+    },
+    "connect_deposit": {
+      "command": "connect deposit",
+      "tool": "connect_deposit",
+      "title": "Deposit through the connected wallet",
+      "description": "A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an `ack` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (`verified`: `matched`, `extra_transfer`, `mismatch`, `reverted`, `unverified`). The result names the `requestId`; `earn request` reads it again. Run `earn quote --direction deposit` first. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+      "flags": [
+        {
+          "flag": "--vault",
+          "type": "string",
+          "required": false,
+          "description": "the vault, as `earn vaults` lists it: on an EVM chain its contract address (`vault`, 0x…) or its `ticker` (e.g. tlCashPlusUSDC2B); on Solana its ticker. Omit for the default vault of `chain`"
+        },
+        {
+          "flag": "--chain",
+          "type": "string",
+          "required": false,
+          "description": "which chain: \"base\", \"arbitrum\", \"robinhood\", \"ethereum\", \"monad\" or \"solana\"; omit for the default chain, or when `vault` names one"
+        },
+        {
+          "flag": "--amount_usdc",
+          "type": "string",
+          "required": true,
+          "pattern": "^\\d+(\\.\\d+)?$"
+        },
+        {
+          "flag": "--receiver",
+          "type": "string",
+          "required": true,
+          "description": "where the money lands — it must be the CONNECTED account (this page pays no one else), and it comes from the operator's own message, never filled in by an agent"
+        },
+        {
+          "flag": "--ack",
+          "type": "string",
+          "required": false,
+          "description": "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement",
+          "pattern": "^[0-9a-fA-F]{8}$"
+        },
+        {
+          "flag": "--plan",
+          "type": "string",
+          "required": false,
+          "description": "run this as a leg of an acknowledged plan (`connect plan`): the plan's code, with --leg. Use the leg's command exactly as `connect plan` gave it; instead of --ack",
+          "pattern": "^[0-9a-fA-F]{8}$"
+        },
+        {
+          "flag": "--leg",
+          "type": "number",
+          "required": false,
+          "description": "which leg of the plan this is (1, 2, …), with --plan; legs run in order",
+          "maximum": 9007199254740991,
+          "exclusiveMinimum": 0
+        }
+      ]
+    },
+    "connect_withdraw": {
+      "command": "connect withdraw",
+      "tool": "connect_withdraw",
+      "title": "Withdraw through the connected wallet",
+      "description": "A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like `connect deposit`: without --ack it opens NOTHING and returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from `earn balance`) exactly those shares; on Solana --all needs --shares_exact. Run `earn quote --direction withdraw` first. The second run returns the hash with `verified` as the API read it, and the `requestId`. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+      "flags": [
+        {
+          "flag": "--vault",
+          "type": "string",
+          "required": false,
+          "description": "the vault, as `earn vaults` lists it: on an EVM chain its contract address (`vault`, 0x…) or its `ticker` (e.g. tlCashPlusUSDC2B); on Solana its ticker. Omit for the default vault of `chain`"
+        },
+        {
+          "flag": "--chain",
+          "type": "string",
+          "required": false,
+          "description": "which chain: \"base\", \"arbitrum\", \"robinhood\", \"ethereum\", \"monad\" or \"solana\"; omit for the default chain, or when `vault` names one"
+        },
+        {
+          "flag": "--receiver",
+          "type": "string",
+          "required": true,
+          "description": "where the money lands — it must be the CONNECTED account (this page pays no one else), and it comes from the operator's own message, never filled in by an agent"
+        },
+        {
+          "flag": "--amount_usdc",
+          "type": "string",
+          "required": false,
+          "pattern": "^\\d+(\\.\\d+)?$"
+        },
+        {
+          "flag": "--all",
+          "type": "boolean",
+          "required": false,
+          "takesValue": false
+        },
+        {
+          "flag": "--shares_exact",
+          "type": "string",
+          "required": false,
+          "pattern": "^\\d+(\\.\\d+)?$"
+        },
+        {
+          "flag": "--ack",
+          "type": "string",
+          "required": false,
+          "description": "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement",
+          "pattern": "^[0-9a-fA-F]{8}$"
+        },
+        {
+          "flag": "--plan",
+          "type": "string",
+          "required": false,
+          "description": "run this as a leg of an acknowledged plan (`connect plan`): the plan's code, with --leg. Use the leg's command exactly as `connect plan` gave it; instead of --ack",
+          "pattern": "^[0-9a-fA-F]{8}$"
+        },
+        {
+          "flag": "--leg",
+          "type": "number",
+          "required": false,
+          "description": "which leg of the plan this is (1, 2, …), with --plan; legs run in order",
+          "maximum": 9007199254740991,
+          "exclusiveMinimum": 0
+        }
+      ]
+    },
+    "connect_plan": {
+      "command": "connect plan",
+      "tool": "connect_plan",
+      "title": "One acknowledgement for several deposits and withdrawals",
+      "description": "For a request that moves money in more than one vault (any mix of deposits and withdrawals, across chains): ONE acknowledgement for the whole plan instead of one per vault. Runs twice, like `connect deposit`. Pass --legs, e.g. \"deposit tlCashPlusUSDC2B 25; withdraw tlCashPlusUSDC2C all\" (each leg \"deposit <vault> <amount>\" or \"withdraw <vault> <amount|all>\"; on an EVM chain \"all\" withdraws the whole position when the leg runs, on Solana the share balance read now). Without --ack it opens NOTHING: every leg is built and checked as its own run would be, and it returns `needs_acknowledgement` with ONE `acknowledgement` covering every leg, to post to the operator word for word, and an `ack` code. Only after the operator replies yes, run it again with the same --legs and --ack <code>: that records the yes, opens nothing, and returns each leg's exact command. Then run `connect plan --run`: one signing page walks every leg in order, EVM and Solana legs alike (a leg can also run on a page of its own, as `connect deposit|withdraw … --plan <code> --leg <n>`, which is each leg's `command`). A leg that does not complete ends the plan. --status (alone) reports the plan's legs and their transactions. Each EVM and Solana leg needs that family's wallet connected; money lands only in the connected account.",
+      "flags": [
+        {
+          "flag": "--legs",
+          "type": "string",
+          "required": false,
+          "description": "the plan, in order: legs separated by \";\", each \"deposit <vault> <amount>\" or \"withdraw <vault> <amount|all>\" — each vault by its contract address or its ticker, as `earn vaults` lists them; amounts the operator chose"
+        },
+        {
+          "flag": "--ack",
+          "type": "string",
+          "required": false,
+          "description": "the code from this command's `needs_acknowledgement` result, given ONLY after the operator replied yes to its `acknowledgement`. Without it the command opens nothing and returns that acknowledgement",
+          "pattern": "^[0-9a-fA-F]{8}$"
+        },
+        {
+          "flag": "--status",
+          "type": "boolean",
+          "required": false,
+          "takesValue": false,
+          "description": "report the current plan and each leg's status and transactions; reads a local file only"
+        },
+        {
+          "flag": "--run",
+          "type": "boolean",
+          "required": false,
+          "takesValue": false,
+          "description": "open ONE signing page for every leg of the acknowledged plan (EVM and Solana legs), instead of one page per leg; returns `in_progress` when the shell's time limit is near: run it again and the operator's open page carries on"
+        }
+      ]
+    }
+  }
+}
