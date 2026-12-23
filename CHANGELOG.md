@@ -4,16 +4,21 @@ All notable changes to Agent Treasury are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 Pre-1.0, minor versions may change tool names, schemas and behaviour.
 
-## [v0.2.1] - Unreleased
+## [v0.2.1] - 2026-12-23
 
 ### Fixed
-- **`earn` and `connect` work against the current Tempora API again.** The API now serves its MCP tools under dotted
-  names (`products.list`, `quotes.create`, `requests.get`, ...), and the client in v0.2.0 calls the old names, so
+- **`earn` and `connect` work against the current Tempora API again.** The API renamed its MCP tools
+  (`products_list`, `quotes_create`, `requests_get`, ...), and the client in v0.2.0 calls the old names, so
   every `earn` and `connect` call that reads the API was refused with `not_found: There is no tool by that name`.
   `invest` was not affected.
 - **`invest withdraw` ignores an idle figure that is not a finite number.** An `idleUsd` of `Infinity` or `NaN` from the
   API is no longer used to read the chain balance or to add a USDT holding, so the withdrawal is refused as if the
   account held nothing, and nothing is signed or sent.
+
+### Security
+- **Known advisory in a dependency.** Installing this release with npm also installs `ws` 8.21.0, which `viem` 2.58.4
+  requires and which is affected by [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr). The
+  bundled CLI and the plugin do not include `ws`.
 
 ### Changed
 - **`@temporalabs/client` 0.2.6**, pinned exactly (v0.2.0 used 0.2.1). Every client call is now named by group
