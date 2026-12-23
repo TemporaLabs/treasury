@@ -16,6 +16,8 @@ import { writeOwnerToken } from "../src/connect/owner-tokens.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { defaultVault, listVaults } from "../src/registry.js";
 import { keptTokenWallet, noHttp, productIdOf, standInApi, TERMS, type StandIn } from "./fixtures/api.js";
+import { asDotted } from "./fixtures/dotted.js";
+import type { McpClient } from "@temporalabs/client/mcp";
 
 const ACCOUNT = getAddress("0xabcdefabcdefabcdefabcdefabcdefabcdefabcd");
 const STRANGER = getAddress("0x9999999999999999999999999999999999999999");
@@ -127,7 +129,7 @@ describe("a deposit through the API: two steps, the second prepared only once th
 
   it("the deposit sends the terms version and sha256 the operator acknowledged, and exactly the amount", async () => {
     const bodies: unknown[] = [];
-    const mcp = new Proxy(api.mcp, { get: (t, n: string) => (n === "deposit" ? async (i: any) => (bodies.push(i.body), (t as any).deposit(i)) : (t as any)[n]) });
+    const mcp = asDotted<McpClient>(new Proxy(api.flat, { get: (t, n: string) => (n === "deposit" ? async (i: any) => (bodies.push(i.body), (t as any).deposit(i)) : (t as any)[n]) }));
     const run = (async () => {
       const first = await cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "2.5" }, deps({ mcp }));
       return cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "2.5", ack: first["ack"] }, deps({ mcp }));

@@ -23,6 +23,7 @@ import { EARN } from "../src/config/earn.js";
 import { DISCLOSURES } from "../src/disclosures.js";
 import { getVault, listSolanaVaults } from "../src/registry.js";
 import { productLookup } from "./fixtures/api.js";
+import { asDotted } from "./fixtures/dotted.js";
 
 const OWNER = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
 const STRANGER = getAddress("0x9999999999999999999999999999999999999999");
@@ -109,8 +110,8 @@ const refused = (code: string, message: string) => ({ ok: false, status: 400, er
  * A stand-in MCP client: answers each tool from the test's own table (`products` from `LISTED` unless replaced), logs
  * every call with the owner token it carried, and refuses a token it does not know.
  */
-function mcp(log: Log, handlers: Partial<Record<keyof McpClient, (input: any) => unknown>> = {}, tokens = ["tok"]): McpClient {
-  return new Proxy({} as McpClient, {
+function mcp(log: Log, handlers: Partial<Record<string, (input: any) => unknown>> = {}, tokens = ["tok"]): McpClient {
+  return asDotted<McpClient>(new Proxy({}, {
     get: (_t, name: string) => async (input: any, opts?: { ownerToken?: string }) => {
       log.push(`mcp:${name}${opts?.ownerToken ? `@${opts.ownerToken}` : ""}`);
       if (opts?.ownerToken !== undefined && !tokens.includes(opts.ownerToken)) {
@@ -120,17 +121,22 @@ function mcp(log: Log, handlers: Partial<Record<keyof McpClient, (input: any) =>
         const products = handlers.products ? ((handlers.products(undefined) as any).products ?? []) : LISTED;
         return productLookup(products, input.path.id);
       }
-      const h = handlers[name as keyof McpClient] ?? (name === "products" ? () => ({ products: LISTED }) : undefined);
+      const h = handlers[name] ?? (name === "products" ? () => ({ products: LISTED }) : undefined);
       if (!h) throw new Error(`unexpected call ${name}`);
       const v = h(input) as any;
       return v && v.ok === false ? v : ok(v);
     },
-  });
+  }));
 }
 
 /** A stand-in HTTP client: the sign-in only. Any other call is a failure. */
 function http(log: Log, o: { message?: string; token?: string } = {}): Client {
-  return new Proxy({} as Client, {
+  return asDotted<Client>(flatHttp(log, o));
+}
+
+/** The same, answering by short name: what a test wraps to catch one call. */
+function flatHttp(log: Log, o: { message?: string; token?: string } = {}): object {
+  return new Proxy({}, {
     get: (_t, name: string) => async (input: any) => {
       log.push(`http:${name}`);
       if (name === "sign_in_challenge") return ok({ message: o.message ?? challenge(), nonce: "n", expiresAt: iso(NOW + 300_000) });
@@ -609,12 +615,14 @@ describe("the sign-in", () => {
     rmSync(join(home, "owner-tokens.json"), { force: true });
     const log: Log = [];
     const audiences: unknown[] = [];
-    const c = new Proxy(http(log), {
-      get: (t, name: string) => async (input: any) => {
-        if (name === "sign_in_verify") audiences.push(input.body.audience);
-        return (t as any)[name](input);
-      },
-    });
+    const c = asDotted<Client>(
+      new Proxy(flatHttp(log), {
+        get: (t, name: string) => async (input: any) => {
+          if (name === "sign_in_verify") audiences.push(input.body.audience);
+          return (t as any)[name](input);
+        },
+      }),
+    );
     const m = mcp(log, { positions: () => ({ positions: [] }) }, ["tok-new"]);
     const out = JSON.parse(await buildCommands({ mcp: m, client: c, wallet: () => wallet(log), now: () => NOW })["earn_balance"]!.handler({} as never));
     expect(out.position).toBe("none");

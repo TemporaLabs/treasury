@@ -14,6 +14,7 @@ import { encodeFunctionData, erc20Abi, getAddress, sha256, stringToBytes, type A
 import { erc4626Abi } from "../../src/abi/erc4626.js";
 import { linksFor } from "../../src/links.js";
 import { listVaults } from "../../src/registry.js";
+import { asDotted } from "./dotted.js";
 
 export const TERMS_TEXT = "Cash Plus terms, as the test API publishes them.";
 export const TERMS = { text: TERMS_TEXT, version: "2026-11-01", sha256: sha256(stringToBytes(TERMS_TEXT)) };
@@ -75,6 +76,8 @@ export type Landing = "landed" | "pending" | "reverted" | "mismatch" | "extra";
 
 export interface StandIn {
   mcp: McpClient;
+  /** The same stand-in, answering by short name (`deposit`, `status`): what a test wraps to catch one call. */
+  flat: object;
   /** Every tool called, in order, with the step id for a submit. */
   log: string[];
   /** Every submit's body, by `requestId/stepId`. */
@@ -91,7 +94,7 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
   const products = o.products ?? registryProducts();
   const owner = getAddress(o.owner);
   let n = 0;
-  const s: StandIn = { mcp: undefined as never, log: [], submits: [], landing: {}, requests: new Map() };
+  const s: StandIn = { mcp: undefined as never, flat: undefined as never, log: [], submits: [], landing: {}, requests: new Map() };
   const ok = (body: unknown) => ({ ok: true, status: 200, body });
   const send = (stepId: string, to: string, data: Hex, purpose: string, extra: Record<string, unknown> = {}) => ({
     stepId,
@@ -176,7 +179,7 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
       Object.assign(next, send(next["stepId"] as string, p.vault!.vaultAddress, encodeFunctionData({ abi: erc4626Abi, functionName: "deposit", args: [raw, owner] }), "deposit"), { chainId: p.vault!.chain, after: stepId });
     } else if (!next) (r as { state: string }).state = "completed";
   };
-  s.mcp = new Proxy({} as McpClient, {
+  s.flat = new Proxy({}, {
     get: (_t, name: string) => async (input: any) => {
       s.log.push(`${name}${input?.path?.stepId ? `:${input.path.stepId}` : ""}`);
       if (name === "products") return ok({ products });
@@ -203,11 +206,12 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
       throw new Error(`the stand-in API has no ${name}`);
     },
   });
+  s.mcp = asDotted<McpClient>(s.flat);
   return s;
 }
 
 /** A stand-in for the API's HTTP client: a sign-in is never expected here (each test keeps a token). */
-export const noHttp = new Proxy({}, { get: (_t, name: string) => async () => { throw new Error(`no HTTP call expected: ${String(name)}`); } }) as never;
+export const noHttp = asDotted<never>(new Proxy({}, { get: (_t, name: string) => async () => { throw new Error(`no HTTP call expected: ${String(name)}`); } }));
 
 /** A stand-in owner wallet that is never asked to sign in (each test keeps a token), and closes at once. */
 export const keptTokenWallet = () => ({

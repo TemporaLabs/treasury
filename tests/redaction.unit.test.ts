@@ -11,6 +11,7 @@ import { base } from "viem/chains";
 import { getVault } from "../src/registry.js";
 import { buildCommands } from "../src/earn/commands.js";
 import { useFixtureRegistry, useShippedRegistry } from "./fixtures/registry.js";
+import { asDotted } from "./fixtures/dotted.js";
 
 // The unit tiers exercise code paths (18-decimal shares, an open vault) that the shipped
 // registry does not offer; `fixtures/registry.ts` explains why they are synthetic.
@@ -126,7 +127,7 @@ describe("no tool output carries the RPC key when the RPC fails", () => {
     // message carries the keyed endpoint, which nothing in the handler itself redacts.
     process.env["TREASURY_RPC_BASE"] = FAKE_URL;
     try {
-      const throwing = new Proxy({}, { get: () => async () => { throw new Error(`HTTP request failed.\n\nURL: ${FAKE_URL}\nDetails: fetch failed`); } });
+      const throwing = asDotted(new Proxy({}, { get: () => async () => { throw new Error(`HTTP request failed.\n\nURL: ${FAKE_URL}\nDetails: fetch failed`); } }));
       // Reach the registered handler directly, the way `src/cli.ts` does after parsing flags.
       const tools = buildCommands({ mcp: throwing as never }) as unknown as Record<string, { handler: (a: unknown, extra: unknown) => Promise<unknown> }>;
       let thrown: unknown;

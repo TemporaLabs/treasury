@@ -49,8 +49,8 @@
     "lint:skill": "bash scripts/lint-skill.sh"
   },
   "dependencies": {
-    "@temporalabs/client": "0.2.4",
     "@solana/kit": "^8.6.0",
+    "@temporalabs/client": "0.2.6",
     "viem": "2.58.4",
     "zod": "4.6.7"
   },
