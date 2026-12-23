@@ -16,9 +16,9 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   account held nothing, and nothing is signed or sent.
 
 ### Security
-- **Known advisory, fixed in the next release.** Installing this release with npm also installs `ws` 8.21.0, which
-  `viem` 2.58.4 requires and which is affected by [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
-  The bundled CLI and the plugin do not include `ws`. The next release moves to a `viem` version that requires a fixed `ws`.
+- **Known advisory in a dependency.** Installing this release with npm also installs `ws` 8.21.0, which `viem` 2.58.4
+  requires and which is affected by [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr). The
+  bundled CLI and the plugin do not include `ws`.
 
 ### Changed
 - **`@temporalabs/client` 0.2.6**, pinned exactly (v0.2.0 used 0.2.1). Every client call is now named by group
