@@ -7,14 +7,19 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
 ## [v0.2.1] - Unreleased
 
 ### Fixed
+- **`earn` and `connect` work against the current Tempora API again.** The API now serves its MCP tools under dotted
+  names (`products.list`, `quotes.create`, `requests.get`, ...), and the client in v0.2.0 calls the old names, so
+  every `earn` and `connect` call that reads the API was refused with `not_found: There is no tool by that name`.
+  `invest` was not affected.
 - **`invest withdraw` ignores an idle figure that is not a finite number.** An `idleUsd` of `Infinity` or `NaN` from the
   API is no longer used to read the chain balance or to add a USDT holding, so the withdrawal is refused as if the
   account held nothing, and nothing is signed or sent.
 
 ### Changed
-- **`@temporalabs/client` 0.2.4**, pinned exactly (v0.2.0 used 0.2.1). It is generated from API 0.2.4: the agent's run
-  calls are replaced by agent interaction calls, and every other call is unchanged. Treasury calls none of the agent
-  calls, and the client's checks before signing are unchanged. When a call to the API gets no answer, the client's
+- **`@temporalabs/client` 0.2.6**, pinned exactly (v0.2.0 used 0.2.1). Every client call is now named by group
+  (`products.list`, `deposits.prepare`, `requests.steps.submit`, ...), and Treasury calls the new names; what each call
+  sends and returns is unchanged. The agent's run calls are replaced by agent interaction calls, which Treasury does
+  not use, and the client's checks before signing are unchanged. When a call to the API gets no answer, the client's
   message now says if the connection was refused or its timeout ran out.
 - The holdings lookup that `invest withdraw` uses is shared between the command and the balance check; behaviour is
   unchanged.
