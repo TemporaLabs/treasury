@@ -48157,6 +48157,11 @@ var DEFS = {
         "type": "string",
         "minLength": 1
       },
+      "agent": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The agent that answers this interaction, e.g. `dr-hiro`. A client may meet a value it does not know."
+      },
       "conversationId": {
         "type": "string",
         "minLength": 1
@@ -48238,6 +48243,102 @@ var DEFS = {
                 "type": "string",
                 "enum": ["NO_POLICY"],
                 "description": "Why there is no target allocation. `NO_POLICY`: the run was under no policy."
+              },
+              "spendRoom": {
+                "type": "object",
+                "properties": {
+                  "as_of": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "description": "The day the figures are worked out for: the request day."
+                  },
+                  "unit": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The unit every amount is in."
+                  },
+                  "reserve": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": "The reserve these figures keep: the account's own, or a higher one you asked for. Each day's `reserve` is the same amount."
+                  },
+                  "most": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": 'The largest amount you can commit on the request day and still meet every dated payment and keep the reserve on every check day. `"0"` if you are already short.'
+                  },
+                  "short_by": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": '`"0"`, or how far you are already short before committing anything.'
+                  },
+                  "binding_on": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "description": "The check day where the room is smallest: the date that limits `most`."
+                  },
+                  "asked": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": "Present only when you asked about an amount: that amount."
+                  },
+                  "fits": {
+                    "type": "boolean",
+                    "description": "Present only when you asked about an amount: whether that amount is no more than `most`."
+                  },
+                  "over_by": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": 'Present only when you asked about an amount: how much it exceeds `most`, or `"0"`.'
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "on": {
+                          "type": "string",
+                          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                          "description": "The check day, `YYYY-MM-DD`."
+                        },
+                        "reachable": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "The money you can reach by this day."
+                        },
+                        "paid_by_then": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "The payments due on or before this day."
+                        },
+                        "reserve": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "The reserve you keep on this day."
+                        },
+                        "room": {
+                          "type": "string",
+                          "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "What is left on this day: `reachable - paid_by_then - reserve`. Below zero when you are short."
+                        }
+                      },
+                      "required": ["on", "reachable", "paid_by_then", "reserve", "room"]
+                    },
+                    "description": "Every check day, so the sum can be redone by hand."
+                  }
+                },
+                "required": ["as_of", "unit", "reserve", "most", "short_by", "binding_on", "days"],
+                "description": "How much can be committed, as exact figures, when the answer rests on them. Present only for a run sent with an account."
+              },
+              "spendRoomAbsentReason": {
+                "anyOf": [{
+                  "type": "string",
+                  "enum": ["NO_PART", "MORE_THAN_ONE", "INVALID", "REQUEST_CHANGED", "UNREADABLE"]
+                }, {
+                  "type": "string",
+                  "minLength": 1
+                }],
+                "description": "Present when a run sent with an account shows no `spendRoom`. `NO_PART`: the answer gave no figures. `MORE_THAN_ONE`: it gave more than one set, and none is shown. `INVALID`: the figures were not in the expected form. `REQUEST_CHANGED`: they were worked out for an account other than the one sent. `UNREADABLE`: the answer could not be read."
               }
             }
           }
@@ -48246,7 +48347,7 @@ var DEFS = {
         "description": "Present only on a succeeded interaction."
       }
     },
-    "required": ["interactionId", "conversationId", "clientRef", "state", "policyRevision", "expiresAt"]
+    "required": ["interactionId", "agent", "conversationId", "clientRef", "state", "policyRevision", "expiresAt"]
   },
   "AgentFileSent": {
     "type": "object",
@@ -48501,6 +48602,11 @@ var DEFS = {
   "AgentInteractionBody": {
     "type": "object",
     "properties": {
+      "agent": {
+        "type": "string",
+        "enum": ["dr-hiro"],
+        "description": "The agent that answers. Only `dr-hiro` today; leaving it out means the same, so a retry may send it or not."
+      },
       "parts": {
         "type": "array",
         "items": {
@@ -52121,6 +52227,9 @@ async function signIn(client, options) {
     check: check22,
     audience
   } = options;
+  for (const call22 of ["challenge", "verify"]) {
+    if (typeof client.signIn?.[call22] !== "function") throw new TypeError(`signIn needs a client with signIn.${call22}()`);
+  }
   const challenge2 = await client.signIn.challenge({
     body: {
       owner,
@@ -53867,6 +53976,11 @@ var DEFS2 = {
         "type": "string",
         "minLength": 1
       },
+      "agent": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The agent that answers this interaction, e.g. `dr-hiro`. A client may meet a value it does not know."
+      },
       "conversationId": {
         "type": "string",
         "minLength": 1
@@ -53948,6 +54062,102 @@ var DEFS2 = {
                 "type": "string",
                 "enum": ["NO_POLICY"],
                 "description": "Why there is no target allocation. `NO_POLICY`: the run was under no policy."
+              },
+              "spendRoom": {
+                "type": "object",
+                "properties": {
+                  "as_of": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "description": "The day the figures are worked out for: the request day."
+                  },
+                  "unit": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The unit every amount is in."
+                  },
+                  "reserve": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": "The reserve these figures keep: the account's own, or a higher one you asked for. Each day's `reserve` is the same amount."
+                  },
+                  "most": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": 'The largest amount you can commit on the request day and still meet every dated payment and keep the reserve on every check day. `"0"` if you are already short.'
+                  },
+                  "short_by": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": '`"0"`, or how far you are already short before committing anything.'
+                  },
+                  "binding_on": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "description": "The check day where the room is smallest: the date that limits `most`."
+                  },
+                  "asked": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": "Present only when you asked about an amount: that amount."
+                  },
+                  "fits": {
+                    "type": "boolean",
+                    "description": "Present only when you asked about an amount: whether that amount is no more than `most`."
+                  },
+                  "over_by": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                    "description": 'Present only when you asked about an amount: how much it exceeds `most`, or `"0"`.'
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "on": {
+                          "type": "string",
+                          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                          "description": "The check day, `YYYY-MM-DD`."
+                        },
+                        "reachable": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "The money you can reach by this day."
+                        },
+                        "paid_by_then": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "The payments due on or before this day."
+                        },
+                        "reserve": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "The reserve you keep on this day."
+                        },
+                        "room": {
+                          "type": "string",
+                          "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "description": "What is left on this day: `reachable - paid_by_then - reserve`. Below zero when you are short."
+                        }
+                      },
+                      "required": ["on", "reachable", "paid_by_then", "reserve", "room"]
+                    },
+                    "description": "Every check day, so the sum can be redone by hand."
+                  }
+                },
+                "required": ["as_of", "unit", "reserve", "most", "short_by", "binding_on", "days"],
+                "description": "How much can be committed, as exact figures, when the answer rests on them. Present only for a run sent with an account."
+              },
+              "spendRoomAbsentReason": {
+                "anyOf": [{
+                  "type": "string",
+                  "enum": ["NO_PART", "MORE_THAN_ONE", "INVALID", "REQUEST_CHANGED", "UNREADABLE"]
+                }, {
+                  "type": "string",
+                  "minLength": 1
+                }],
+                "description": "Present when a run sent with an account shows no `spendRoom`. `NO_PART`: the answer gave no figures. `MORE_THAN_ONE`: it gave more than one set, and none is shown. `INVALID`: the figures were not in the expected form. `REQUEST_CHANGED`: they were worked out for an account other than the one sent. `UNREADABLE`: the answer could not be read."
               }
             }
           }
@@ -53956,7 +54166,7 @@ var DEFS2 = {
         "description": "Present only on a succeeded interaction."
       }
     },
-    "required": ["interactionId", "conversationId", "clientRef", "state", "policyRevision", "expiresAt"]
+    "required": ["interactionId", "agent", "conversationId", "clientRef", "state", "policyRevision", "expiresAt"]
   },
   "AgentFileSent": {
     "type": "object",
@@ -54211,6 +54421,11 @@ var DEFS2 = {
   "AgentInteractionBody": {
     "type": "object",
     "properties": {
+      "agent": {
+        "type": "string",
+        "enum": ["dr-hiro"],
+        "description": "The agent that answers. Only `dr-hiro` today; leaving it out means the same, so a retry may send it or not."
+      },
       "parts": {
         "type": "array",
         "items": {
@@ -59606,7 +59821,7 @@ var TOOLS = [{
   }
 }, {
   "name": "deposits_prepare",
-  "description": "Start a deposit into a product: returns a request with the steps the owner completes. Moves nothing until the owner signs: the owner's own wallet signs or sends each step. Through the MCP endpoint, only a vault's deposit is offered.",
+  "description": "Start a deposit into a product: returns a request with the steps the owner completes. Moves nothing until the owner signs: the owner's own wallet signs or sends each step. Through the MCP endpoint, only a vault's deposit is offered. Starting another one from the same application for the same owner, product and action cancels this request if none of its steps was submitted, or returns it if one was. For a read-only estimate of a vault deposit or withdrawal, use quotes_create.",
   "exposure": "owner",
   "inputSchema": {
     "type": "object",
@@ -60971,7 +61186,7 @@ var TOOLS = [{
   }
 }, {
   "name": "withdrawals_prepare",
-  "description": "Start a withdrawal from a product: returns a request with the steps the owner completes. Moves nothing until the owner signs: the owner's own wallet signs or sends each step.",
+  "description": "Start a withdrawal from a product: returns a request with the steps the owner completes. Moves nothing until the owner signs: the owner's own wallet signs or sends each step. Starting another one from the same application for the same owner, product and action cancels this request if none of its steps was submitted, or returns it if one was. For a read-only estimate of a vault deposit or withdrawal, use quotes_create.",
   "exposure": "owner",
   "inputSchema": {
     "type": "object",
