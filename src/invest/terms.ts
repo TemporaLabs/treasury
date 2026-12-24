@@ -1,7 +1,8 @@
 /**
  * A portfolio's fee and terms, as the owner reads them on the signing page before anything is signed for a deposit. The
  * figures are the ones the Tempora API lists for the portfolio now. A figure the API says is not set is shown as not set,
- * never left out, so an owner does not read silence as "no fee"; terms that cannot be read at all stop the deposit.
+ * never left out, so an owner does not read silence as "no fee"; terms that cannot be read, or that set no trading fee,
+ * stop the deposit.
  */
 import type { Client } from "@temporalabs/client";
 import { PORTFOLIO_DISCLOSURES } from "../disclosures.js";
@@ -27,5 +28,6 @@ export function portfolioTerms(p: Portfolio): string[] | undefined {
 export function termsToDeposit(p: Portfolio): string[] {
   const terms = portfolioTerms(p);
   if (!terms) throw new Error(`refused: the fee and terms of ${p.id} could not be read from the Tempora API, so nothing is offered to sign. Nothing was signed or sent; try again later`);
+  if (p.terms.swapFeePct === null) throw new Error(`refused: the Tempora API lists no trading fee for ${p.id} yet, so nothing is offered to sign. Nothing was signed or sent`);
   return terms;
 }

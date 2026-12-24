@@ -33,7 +33,14 @@ describe("portfolioTerms", () => {
     expect(() => termsToDeposit(p(o))).toThrow(/could not be read .* nothing is offered to sign/);
   });
 
-  it("says what the provider's key can do", () => {
+  it("refuses a deposit while no trading fee is set, and still lists the portfolio with that said", () => {
+    const none = p({ terms: { swapFeePct: null, platformFeeConfirmed: false } });
+    expect(portfolioTerms(none)![0]).toContain("Trading fee: not set yet.");
+    expect(() => termsToDeposit(none)).toThrow(/lists no trading fee for p yet, so nothing is offered to sign/);
+  });
+
+  it("says what the provider's access is, a trade's path included", () => {
+    expect(PORTFOLIO_DISCLOSURES[0]).toContain("During a trade, your money passes through the partner's own account.");
     expect(PORTFOLIO_DISCLOSURES.join(" ")).toContain("On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key.");
   });
 });

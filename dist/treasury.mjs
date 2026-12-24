@@ -47588,7 +47588,7 @@ var DISCLOSURES = {
   }
 };
 var PORTFOLIO_DISCLOSURES = [
-  "Our trading partner trades for your smart account without asking you again. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
+  "Our trading partner trades for your smart account without asking you again. During a trade, your money passes through the partner's own account. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
   "Trades also bear market costs, such as the gap between buying and selling prices. These are not fees.",
   "This is not a bank deposit, and there is no deposit insurance. The value of your portfolio is not guaranteed. It can go down."
 ];
@@ -69446,6 +69446,7 @@ function portfolioTerms(p) {
 function termsToDeposit(p) {
   const terms = portfolioTerms(p);
   if (!terms) throw new Error(`refused: the fee and terms of ${p.id} could not be read from the Tempora API, so nothing is offered to sign. Nothing was signed or sent; try again later`);
+  if (p.terms.swapFeePct === null) throw new Error(`refused: the Tempora API lists no trading fee for ${p.id} yet, so nothing is offered to sign. Nothing was signed or sent`);
   return terms;
 }
 
