@@ -69398,7 +69398,7 @@ async function readAccount(account) {
   return { deployed: true, rootValidator, owner };
 }
 var NOTHING_DONE = "Nothing was sent or authorized";
-var noTransfer = (enrolled) => enrolled ? "This command sent no USDT. You did sign the enrolment just now: it opens your account with the portfolio provider and moves no money" : "This command sent no USDT";
+var noTransfer = (enrolled) => enrolled ? "This command sent no USDT. You did sign the enrolment just now. It is meant to open your account with the portfolio provider; Treasury cannot read it" : "This command sent no USDT";
 async function onChain(account, read, done) {
   try {
     return await read(account);

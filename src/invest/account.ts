@@ -78,7 +78,7 @@ export async function readAccount(account: Address): Promise<OnChain> {
 const NOTHING_DONE = "Nothing was sent or authorized";
 /** A deposit's check comes after the enrolment, which the owner may just have signed. */
 const noTransfer = (enrolled: boolean) =>
-  enrolled ? "This command sent no USDT. You did sign the enrolment just now: it opens your account with the portfolio provider and moves no money" : "This command sent no USDT";
+  enrolled ? "This command sent no USDT. You did sign the enrolment just now. It is meant to open your account with the portfolio provider; Treasury cannot read it" : "This command sent no USDT";
 
 async function onChain(account: Address, read: typeof readAccount, done: string): Promise<OnChain> {
   try {

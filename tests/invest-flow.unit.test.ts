@@ -422,7 +422,7 @@ describe("a first deposit refused after the enrolment was signed", () => {
       submit: () => request({ smartAccount: account, steps: [enrol("completed"), transfer({ data: transferData(account, RAW_100) })] as never }),
     });
     const e = await run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x);
-    expect((e as Error).message).toMatch(/^refused: .*This command sent no USDT\. You did sign the enrolment just now.*\(request req_1\)/);
+    expect((e as Error).message).toMatch(/^refused: .*This command sent no USDT\. You did sign the enrolment just now\. It is meant to open your account.*Treasury cannot read it \(request req_1\)/);
     expect((e as Error).message).not.toMatch(/authorized|nothing was signed/i);
     expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_bytes"]);
   }, 60_000);
