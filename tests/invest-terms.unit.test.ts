@@ -40,7 +40,7 @@ describe("portfolioTerms", () => {
   });
 
   it("says what the provider's access is, a trade's path included", () => {
-    expect(PORTFOLIO_DISCLOSURES[0]).toContain("During a trade, your money passes through the partner's own account.");
+    expect(PORTFOLIO_DISCLOSURES[0]).toContain("During a trade, your money leaves your smart account and passes through accounts or contracts our partner uses.");
     expect(PORTFOLIO_DISCLOSURES.join(" ")).toContain("On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key.");
   });
 });

@@ -91,8 +91,9 @@ third party. Review every transaction your signer is asked to sign.
   provider runs the portfolio and the withdrawals. The address of that account comes from the API;
   Treasury checks that the account is yours before it sends a deposit or asks you to sign a withdrawal.
 - **What the provider can do.** Our trading partner trades for your smart account without asking you again. During a
-  trade, your money passes through the partner's own account. On the blockchain the partner's key can do more than trade;
-  what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.
+  trade, your money leaves your smart account and passes through accounts or contracts our partner uses. On the
+  blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and
+  how it protects that key. Your wallet stays the owner.
 - **The fee is the portfolio's own.** `invest products` lists it with the portfolio's other terms, and the signing page
   shows both before your first signature. A platform fee the Tempora API has not confirmed is shown as such;
   when the trading fee is not set, or the terms cannot be read, the deposit is refused.
