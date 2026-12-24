@@ -102,8 +102,10 @@ open for nothing but the calls that text described.
   after nine minutes. Nothing is hosted by Tempora Labs.
 - **The account is proven, not claimed.** Both sign-in paths — a browser wallet, or a Privy embedded
   wallet from an email or social login — sign a free sign-in message whose nonce is the flow's
-  secret. An ordinary wallet's signature is checked offline; a smart-contract wallet's is checked by
-  asking its contract through your Base RPC (the one RPC read `treasury connect` still makes on the EVM chains). A Solana wallet's signature (ed25519) is checked offline. The session file records only the address, how the page
+  secret. An ordinary wallet's signature is checked offline; one that fails that check is put to the account's
+  contract through your Base RPC (the one RPC read `treasury connect` still makes on the EVM chains). Passing this
+  local check does not sign in to the Tempora API, which accepts only a signature made with the account's own key, so
+  smart-contract wallets are [not supported](install.md#connecting-a-wallet-treasury-connect). A Solana wallet's signature (ed25519) is checked offline. The session file records only the address, how the page
   said it signed in, and when; it is created owner-readable only and holds no credential.
 - **On the EVM chains, every step is checked before the page may send it**: the Tempora API prepares it, and
   `@temporalabs/client`'s own `checkSteps` holds the whole request to what was acknowledged, before the page opens and

@@ -490,10 +490,10 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
         const out = await asOwner(owner, async (m, call) => {
           const p = await resolve(m, symbol, chain);
           const amount = amount_usdc === undefined ? undefined : assetsAmount(p, amount_usdc);
-          const a = await call((c, ownerToken) => c.account({ path: { product: p.id } }, { ownerToken }));
+          const a = await call((c, ownerToken) => c.accounts.get({ path: { product: p.id } }, { ownerToken }));
           if (!a.ok) throw failure(`The account on ${vaultLabel(p)} could not be read`, a);
           if (amount === undefined) return { p, a: a.body };
-          const q = await call((c, ownerToken) => c.quote({ body: { product: p.id, action: "deposit", amount: amount.amount } }, { ownerToken }));
+          const q = await call((c, ownerToken) => c.quotes.create({ body: { product: p.id, action: "deposit", amount: amount.amount } }, { ownerToken }));
           if (!q.ok) throw failure(`The deposit into ${vaultLabel(p)} could not be checked`, q);
           if (!q.body.deposit) throw new Error(`the Tempora API answered a deposit quote for ${vaultLabel(p)} without a deposit`);
           return { p, a: a.body, deposit: { amount: amountOut(amount.raw, p.vault.assetDecimals), check: q.body.deposit.check, block: q.body.block, asOf: q.body.asOf } };
@@ -564,7 +564,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           const p = await resolve(m, symbol, chain);
           const amount = amount_usdc === undefined ? undefined : assetsAmount(p, amount_usdc);
           if (direction === "deposit") {
-            const q = await call((c, ownerToken) => c.quote({ body: { product: p.id, action: "deposit", amount: amount!.amount } }, { ownerToken }));
+            const q = await call((c, ownerToken) => c.quotes.create({ body: { product: p.id, action: "deposit", amount: amount!.amount } }, { ownerToken }));
             if (!q.ok) throw failure(`The deposit into ${vaultLabel(p)} could not be quoted`, q);
             const d = q.body.deposit;
             if (!d) throw new Error(`the Tempora API answered a deposit quote for ${vaultLabel(p)} without a deposit`);
@@ -581,7 +581,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
               asOf: q.body.asOf,
             };
           }
-          const q = await call((c, ownerToken) => c.quote({ body: { product: p.id, action: "withdraw", ...(amount ? { amount: amount.amount } : {}) } }, { ownerToken }));
+          const q = await call((c, ownerToken) => c.quotes.create({ body: { product: p.id, action: "withdraw", ...(amount ? { amount: amount.amount } : {}) } }, { ownerToken }));
           if (!q.ok) throw failure(`The withdrawal from ${vaultLabel(p)} could not be quoted`, q);
           const w = q.body.withdraw;
           if (!w) throw new Error(`the Tempora API answered a withdrawal quote for ${vaultLabel(p)} without a withdrawal`);
@@ -641,7 +641,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
             );
           }
           const amount = assetsAmount(p, amount_usdc);
-          const r = await call((c, ownerToken) => c.deposit({ body: { product: p.id, amount: amount.amount, vaultTerms: { version: terms.version, sha256: terms.sha256 } } }, { ownerToken }));
+          const r = await call((c, ownerToken) => c.deposits.prepare({ body: { product: p.id, amount: amount.amount, vaultTerms: { version: terms.version, sha256: terms.sha256 } } }, { ownerToken }));
           if (!r.ok) throw failure(`The API did not start the deposit into ${vaultLabel(p)}`, r);
           const offer = offerOf(r.body, now());
           const steps = checkedSteps(r.body, p, depositIntent(p, owner, amount.raw), offer);
@@ -699,7 +699,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
                     return { body: { kind: "shares", raw }, intent: { kind: "shares", raw } };
                   })()
                 : { body: { kind: "all" }, intent: { kind: "all" } };
-          const r = await call((c, ownerToken) => c.withdraw({ body: { product: p.id, amount: form.body } }, { ownerToken }));
+          const r = await call((c, ownerToken) => c.withdrawals.prepare({ body: { product: p.id, amount: form.body } }, { ownerToken }));
           if (!r.ok) throw failure(`The API did not start the withdrawal from ${vaultLabel(p)}`, r);
           const offer = offerOf(r.body, now());
           const steps = checkedSteps(r.body, p, withdrawIntent(p, owner, form.intent), offer);
@@ -736,7 +736,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       return json(
         await asOwner(owner, async (m, call) => {
           // The hash goes first: nothing read before it may stop a sent transaction from being recorded.
-          const r = await call((c, ownerToken) => c.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
+          const r = await call((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
               `${failure(`The API did not record transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message}. ` +
@@ -775,10 +775,10 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           const all = await products(m);
           const r =
             cancel && request_id !== undefined
-              ? await call((c, ownerToken) => c.cancel({ path: { requestId: request_id } }, { ownerToken }))
+              ? await call((c, ownerToken) => c.requests.cancel({ path: { requestId: request_id } }, { ownerToken }))
               : request_id !== undefined
-                ? await call((c, ownerToken) => c.status({ path: { requestId: request_id } }, { ownerToken }))
-                : await call((c, ownerToken) => c.status_lookup({ query: { txHash: tx_hash! } }, { ownerToken }));
+                ? await call((c, ownerToken) => c.requests.get({ path: { requestId: request_id } }, { ownerToken }))
+                : await call((c, ownerToken) => c.requests.lookup({ query: { txHash: tx_hash! } }, { ownerToken }));
           if (!r.ok) throw failure(cancel ? "The request could not be cancelled" : "The request could not be read", r);
           return view(r.body, all, owner);
         }),
@@ -805,7 +805,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       return json(
         await asOwner(owner, async (m, call) => {
           const p = await resolve(m, symbol, chain);
-          const r = await call((c, ownerToken) => c.positions({}, { ownerToken }));
+          const r = await call((c, ownerToken) => c.positions.list({}, { ownerToken }));
           if (!r.ok) throw failure("The positions could not be read", r);
           const row = r.body.positions.find((x) => x.product === p.id && x.kind === "vault");
           const head = { ...onProduct(p), account: owner };

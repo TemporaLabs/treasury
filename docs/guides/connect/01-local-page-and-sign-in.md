@@ -50,9 +50,11 @@ start a process.
 
 `runConnect` (`src/connect/commands.ts`): the page asks `/challenge` for a sign-in message for the
 address the wallet chose. `signInMessage` builds it with the page's origin and the flow's secret as
-nonce. The wallet signs it (free, no transaction), and `accept` checks the signature: an ordinary
-wallet offline with viem's `verifyMessage`, a smart-contract wallet by asking its contract through the
-Base RPC when the offline check fails. Only then is the account written.
+nonce. The wallet signs it (free, no transaction), and `accept` checks the signature: offline with viem's
+`verifyMessage` and, only when that fails, by asking the account's contract through the Base RPC. Only then
+is the account written. This check is local. The Tempora API's sign-in (below) accepts only a signature made with
+the account's own key (an externally owned account, EIP-7702-delegated or not), so a smart-contract wallet can
+pass here and is then refused `signed_by_other_wallet`: it is not supported.
 
 On Solana, `runConnectSolana` and `solanaSignInMessage` (`src/connect/solana.ts`) do the same with an
 ed25519 signature checked offline (`verifySolanaSignIn`).

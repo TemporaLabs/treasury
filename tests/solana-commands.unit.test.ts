@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCommands } from "../src/earn/commands.js";
 import { listSolanaVaults } from "../src/registry.js";
+import { asDotted } from "./fixtures/dotted.js";
 
 type Handler = (a: unknown, extra: unknown) => Promise<string>;
 const tools = () => buildCommands() as unknown as Record<string, { handler: Handler }>;
@@ -17,7 +18,7 @@ const EVM = "0x1111111111111111111111111111111111111111";
 describe("earn on Solana: listing and resolution", () => {
   it("earn_vaults lists Solana as a chain with its default, and the vault with a Solscan link and no chain id", async () => {
     // The EVM vaults are the Tempora API's: a stand-in that lists none, so this reads nothing beyond this machine.
-    const none = new Proxy({}, { get: () => async () => ({ ok: true, status: 200, body: { products: [] } }) });
+    const none = asDotted(new Proxy({}, { get: () => async () => ({ ok: true, status: 200, body: { products: [] } }) }));
     const out = JSON.parse(await (buildCommands({ mcp: none as never }) as unknown as Record<string, { handler: Handler }>)["earn_vaults"]!.handler({}, {}));
     const v = listSolanaVaults()[0]!;
     // On Solana a vault is named by its ticker, in the same `{ vault, ticker, name }` shape the EVM vaults use.

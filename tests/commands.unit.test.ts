@@ -14,6 +14,7 @@ import { buildCommands } from "../src/earn/commands.js";
 import { EARN } from "../src/config/earn.js";
 import { readFileSync } from "node:fs";
 import { useFixtureRegistry, useShippedRegistry } from "./fixtures/registry.js";
+import { asDotted } from "./fixtures/dotted.js";
 
 // The unit tiers exercise code paths (18-decimal shares, an open vault) that the shipped
 // registry does not offer; `fixtures/registry.ts` explains why they are synthetic.
@@ -127,9 +128,9 @@ describe("the test-vault warning travels with money-committing responses, and on
 describe("earn_status", () => {
   // No unit test may touch the real network: health here reads a stand-in for the Tempora API that cannot be reached,
   // so the health path exercises its FAILURE branch. `tests/earn-api.unit.test.ts` has the rest.
-  const unreachable = new Proxy({} as McpClient, {
+  const unreachable = asDotted<McpClient>(new Proxy({}, {
     get: () => async () => ({ ok: false, status: 0, error: { code: "network_error", message: "no answer", outcome: "failed" } }),
-  });
+  }));
   const health = async (args: Record<string, unknown>) =>
     payload(await (buildCommands({ mcp: unreachable }) as unknown as Registered)["earn_status"]!.handler(args, {}));
 
@@ -171,9 +172,9 @@ describe("a refusal that names a chain keeps the chain's name", () => {
     process.env["TREASURY_RPC_ARBITRUM"] = "http://127.0.0.1:9/arbitrum/KEYabcdef123456";
     const vault = (id: string, chainId: number, vaultAddress: string) => ({ id, kind: "vault", name: id, status: "live", warnings: [], vault: { standard: "erc4626", chain: `eip155:${chainId}`, vaultAddress, assetAddress: OWNER, assetDecimals: 6, shareDecimals: 18, shareSymbol: id === "vault-base-1" ? "tlCashPlusUSDC2B" : "tlCashPlusUSDC2C" } });
     const products = [vault("vault-base-1", 8453, EARN.defaultVaultAddressByChain.base), vault("vault-arbitrum-1", 42161, EARN.defaultVaultAddressByChain.arbitrum)] as unknown as Product[];
-    const listed = new Proxy({} as McpClient, {
+    const listed = asDotted<McpClient>(new Proxy({}, {
       get: (_t, name: string) => async (input: any) => (name === "product" ? productLookup(products, input.path.id) : { ok: true, status: 200, body: { products } }),
-    });
+    }));
     const t = buildCommands({ mcp: listed }) as unknown as Registered; // buildCommands registers the secrets
     const err = await t["earn_status"]!
       .handler({ vault: "tlCashPlusUSDC2B", chain: "arbitrum" }, {})

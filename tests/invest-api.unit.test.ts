@@ -11,6 +11,7 @@ import { apiHost, apiUrl, asOwner, tokenKeyFor } from "../src/invest/api.js";
 import { buildInvestCommands } from "../src/invest/commands.js";
 import { run } from "../src/cli.js";
 import { readOwnerToken } from "../src/connect/owner-tokens.js";
+import { asDotted } from "./fixtures/dotted.js";
 
 const OWNER = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
 const NOW = Date.parse("2026-11-14T00:00:00.000Z");
@@ -50,8 +51,8 @@ function stub(o: { message?: string; issued?: string[] } = {}) {
         ? { ok: true, status: 200, body: { positions: [] } }
         : { ok: false, status: 401, error: { code: "wallet_proof_required", message: "Sign in with your wallet again.", outcome: "failed" } };
     },
-  } as unknown as Client;
-  return { client, calls, valid };
+  };
+  return { client: asDotted<Client>(client), calls, valid };
 }
 
 let home: string;
@@ -81,7 +82,7 @@ describe("an owner call", () => {
     signed.push(m);
     return "0xsig";
   };
-  const positions = (c: Client, t: string) => c.positions({}, { ownerToken: t });
+  const positions = (c: Client, t: string) => c.positions.list({}, { ownerToken: t });
 
   it("signs in when no token is kept, asks for a token good on both doors, keeps it, and reuses it next time", async () => {
     const { client, calls } = stub();
@@ -134,7 +135,7 @@ describe("an owner call", () => {
 describe("invest products", () => {
   it("lists only the portfolios, with what the API says about each", async () => {
     const product = (id: string, kind: string) => ({ id, kind, name: id, status: "live", chains: ["eip155:56"], tokens: ["USDT"], minimum: { firstDepositUsd: "100", topUpUsd: "50" }, amountForms: { deposit: ["assets"], withdraw: ["all"] }, steps: { deposit: ["send_transaction"], withdraw: ["sign_typed_data+"] } });
-    const client = { products: async () => ({ ok: true, status: 200, body: { products: [product("sg-1", "portfolio"), product("vault-1", "vault")] } }) } as unknown as Client;
+    const client = asDotted<Client>({ products: async () => ({ ok: true, status: 200, body: { products: [product("sg-1", "portfolio"), product("vault-1", "vault")] } }) });
     const out = JSON.parse(await buildInvestCommands({ client })["invest_products"]!.handler({} as never));
     expect(out.api).toBe(`https://${HOST}`);
     expect(out.portfolios.map((p: { id: string }) => p.id)).toEqual(["sg-1"]);
@@ -142,7 +143,7 @@ describe("invest products", () => {
   });
 
   it("reports an API refusal as an error, never as an empty list", async () => {
-    const client = { products: async () => ({ ok: false, status: 503, error: { code: "upstream_unavailable", message: "down", outcome: "failed" }, retryAfter: 5 }) } as unknown as Client;
+    const client = asDotted<Client>({ products: async () => ({ ok: false, status: 503, error: { code: "upstream_unavailable", message: "down", outcome: "failed" }, retryAfter: 5 }) });
     await expect(buildInvestCommands({ client })["invest_products"]!.handler({} as never)).rejects.toThrow(/upstream_unavailable.*Try again in 5 s/);
   });
 });
