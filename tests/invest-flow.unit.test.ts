@@ -393,7 +393,7 @@ describe("invest withdraw", () => {
       },
     ],
   });
-  const withdrawal = (batches: ReturnType<typeof batch>[]) => request({ action: "withdraw", smartAccount: ACCOUNT, steps: batches as never });
+  const withdrawal = (batches: ReturnType<typeof batch>[], portfolioId: string | undefined = "pf_1") => ({ ...request({ action: "withdraw", smartAccount: ACCOUNT, steps: batches as never }), ...(portfolioId !== "" && { portfolioId }) }) as Request;
 
   it("refuses a request asking for more than the step limit, before anything is signed", async () => {
     const log: Log = [];
@@ -505,6 +505,40 @@ describe("invest withdraw", () => {
     const t1 = typed({ sale: false, assets: idle });
     const client = api(log, { positions: () => positions(), withdraw: () => withdrawal([batch(0, t1)]), submit: () => ({ ...withdrawal([{ ...batch(0, t1), state: "completed" }]), state: "completed" }) });
     await run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true }, async () => { throw new Error("must not read"); });
+  });
+
+  it("holds the authorizations to the request's own portfolio id, before anything is signed", async () => {
+    const log: Log = [];
+    // Both authorizations agree with each other, and not with the request.
+    const client = api(log, { positions: () => positions(), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle })), batch(1, typed({ sale: true, assets: stock }))], "pf_2") });
+    await expect(run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true })).rejects.toThrow(/another portfolio/);
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual([]);
+  });
+
+  it("keeps the first answer's portfolio id: a later answer that names another is refused, and one that leaves it out is not", async () => {
+    const t1 = typed({ sale: false, assets: idle });
+    const t2 = typed({ sale: true, assets: stock });
+    const done = (id: string) => ({ ...withdrawal([{ ...batch(0, t1), state: "completed" }, { ...batch(1, t2), state: "completed" }], id), state: "completed" });
+    const go = (id: string) => run(api([], { positions: () => positions(), withdraw: () => withdrawal([batch(0, t1), batch(1, t2)]), submit: () => done(id) }), wallet([], signs), "invest_withdraw", { product: PRODUCT, all: true });
+    await expect(go("pf_2")).rejects.toThrow(/names another portfolio than when it started/);
+    expect(await go("")).toMatchObject({ settled: true });
+  });
+
+  it("a request with no portfolio id: nothing signed yet says start a new one; already signed says check it, and never start another", async () => {
+    const t = typed({ sale: false, assets: idle });
+    const say = async (r: Request) => {
+      const log: Log = [];
+      const e = (await run(api(log, { positions: () => positions(), withdraw: () => r }), wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((x: unknown) => x)) as Error;
+      expect(log.filter((l) => l.startsWith("wallet:"))).toEqual([]);
+      return e.message;
+    };
+    const fresh = await say(withdrawal([batch(0, t)], ""));
+    expect(fresh).toMatch(/names no portfolio.*Nothing was signed.*cancel it.*--request_id req_1 --cancel.*start a new withdrawal/s);
+    for (const r of [withdrawal([{ ...batch(0, t), state: "confirming" }], ""), withdrawal([{ ...batch(0, t), state: "completed" }, batch(1, t)], ""), { ...withdrawal([batch(0, t)], ""), state: "processing" } as Request]) {
+      const begun = await say(r);
+      expect(begun).toMatch(/names no portfolio.*may already be signed.*Do not start another.*treasury invest request --request_id req_1`/s);
+      expect(begun).not.toMatch(/start a new withdrawal|--cancel/);
+    }
   });
 
   it("refuses a withdrawal whose second authorization names another portfolio, before anything is signed", async () => {
