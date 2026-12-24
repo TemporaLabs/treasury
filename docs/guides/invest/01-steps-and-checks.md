@@ -11,6 +11,7 @@ the wallet is the owner's own.
 | `src/invest/api.ts` | the API's address (pinned in `src/config/invest.ts`, or `TREASURY_API_URL`), a keyless client, and `asOwner` / `withOwner`: one owner call with the kept token (`src/connect/owner-tokens.ts`), signing in again once when the API refuses it. `treasury earn` and `treasury connect` sign in through the same `withOwner` |
 | `src/invest/challenge.ts` | `checkChallenge`: the six-line sign-in message, every line checked, before the wallet signs it |
 | `src/invest/page.ts` | the local signing page's server side: one step at a time, each signature checked to be the owner's before the command sees it; once the page has ended, a step asked of it is refused at once |
+| `src/invest/terms.ts` | `portfolioTerms`: the fee and terms the page shows from a deposit's first signature on, and `invest products` lists |
 | `connect-page/src/invest.tsx` | the page's browser side: asks the wallet, and reads the page's time left before and after the gas estimate, refusing a step with under a minute left (`MIN_MS_LEFT`) |
 | `src/invest/flow.ts` | `ownerWallet` (the page, opened on first use) and `drive`, which carries a request through its steps |
 | `src/invest/deposit.ts` | the deposit's amount, its body, its check (`checkPortfolioDeposit`) and what the page shows for each step |
@@ -51,6 +52,10 @@ One or two steps: the enrolment signature when the wallet has no account on the 
 nobody can read on its own, so the page says so. The API names the smart account;
 before the transfer `assertMayReceive` (`src/invest/account.ts`) requires it to be one derived for the owner and, when
 it is on chain, still theirs.
+
+From the first signature on, the API sign-in included, the page shows the portfolio's fee and terms
+(`src/invest/terms.ts`), and what the provider can do: on the blockchain the partner's key can do more than trade; what
+keeps your funds in place is the partner's own systems and how it protects that key.
 
 ## The withdrawal
 

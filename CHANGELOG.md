@@ -33,6 +33,13 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
 - **`invest deposit` and `invest withdraw` check the smart account's owner before a transfer or an authorization.** The
   account must be one made for the connected wallet and, when it is on chain, still owned by it. See the
   [security model](docs/security-model.md).
+- **A portfolio's fee and terms are shown before anything is signed.** `invest deposit` shows them on the signing page
+  from the first signature on, and `invest products` lists them as `terms`. A deposit is refused when the terms cannot be
+  read, set no trading fee, or confirm a platform fee without its amount.
+- **`invest deposit` stopped after the enrolment was signed now says that it was signed**, and that no USDT was sent when
+  the wallet was never asked for the transfer.
+- **The text shown before a vault deposit now says that a fee can be added or changed without notice.** Until now only
+  the documentation said so.
 
 ## [v0.2.1] - 2026-12-24
 

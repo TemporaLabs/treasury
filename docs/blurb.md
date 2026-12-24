@@ -98,7 +98,8 @@ no money. Later:
 
 ## Security
 
-- **No keys, no custody:** the operator's wallet holds the position. Only its signer can move funds.
+- **No keys:** Treasury never holds a key or funds. The operator's wallet approves every deposit and withdrawal and holds the vault
+  shares. In a Smart Growth portfolio a trading partner also trades for the owner's smart account: see [risks](risks.md).
 - **The Tempora API on the EVM chains:** `earn` and `connect` call the Tempora API and nothing else there. A deposit
   reaches the vault the API lists; Treasury holds no contract address for these vaults, and checks every step against
   the API's own record of the vault before the wallet sees it (a wrong step is caught; a wrong record is not). Smart
