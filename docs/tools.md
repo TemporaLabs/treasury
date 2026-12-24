@@ -623,8 +623,8 @@ See [`security-model.md`](security-model.md#smart-growth-portfolios-treasury-inv
 |---|---|---|
 | `invest products` | — | the portfolios the API offers: `id` (the `--product` every other command takes), status, chain and token, minimums, the amount forms and the steps. No sign-in |
 | `invest balance` | — | the connected wallet's positions: stage, smart account, value, balances, idle USDT, profit and loss |
-| `invest deposit` | `--product`, `--amount_usdt` | deposits the operator's own amount (at most 6 decimal places) from the connected wallet to its own smart account: the enrolment signature first when the wallet has none, then the transfer. Returns the request and whether it settled |
-| `invest withdraw` | `--product`, `--all` | withdraws everything, paid to the connected wallet in USDT: one signature per authorization. A part withdrawal is not offered |
+| `invest deposit` | `--product`, `--amount_usdt` | deposits the operator's own amount (at most 6 decimal places) from the connected wallet to its own smart account, once that account is checked to be the wallet's: the enrolment signature first when the wallet has none, then the transfer. Returns the request and whether it settled |
+| `invest withdraw` | `--product`, `--all` | withdraws everything from the smart account, once it is checked to be the connected wallet's, paid to that wallet in USDT: one signature per authorization. A part withdrawal is not offered |
 | `invest request` | `--request_id` or `--tx_hash`; optional `--cancel` with `--request_id` | reads a request again, or cancels one still waiting on the owner (nothing has moved for it) |
 
 A command that sent a transfer and could not have it recorded stops with the transaction hash: read the request

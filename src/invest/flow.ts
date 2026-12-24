@@ -165,7 +165,7 @@ export async function drive(
   owner: Address,
   o: {
     check: (r: Request) => { ok: true } | { ok: false; step: number | null; reason: string };
-    prepare: (r: Request, s: Step) => Prepared;
+    prepare: (r: Request, s: Step) => Prepared | Promise<Prepared>;
   },
   deps: DriveDeps,
 ): Promise<Driven> {
@@ -202,7 +202,7 @@ export async function drive(
       if (acted.length + group.length > INVEST.maxSteps) throw new Error(`refused: request ${request.requestId} asks for more than ${INVEST.maxSteps} steps`);
       const given: { step: Step; kind: WalletAsk["kind"]; value: string }[] = [];
       for (const step of group) {
-        const { view, ask } = o.prepare(request, step);
+        const { view, ask } = await o.prepare(request, step);
         const answer = await deps.wallet.ask(view, ask).catch((e: unknown) => {
           const why = e instanceof Error ? e.message : String(e);
           // A send that ended without a hash may still have gone out: the request is named, so it can be read before anything is retried.

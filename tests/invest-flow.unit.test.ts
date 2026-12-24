@@ -11,6 +11,7 @@ import { encodeFunctionData, erc20Abi, getAddress, hashTypedData, type Address, 
 import type { Client, Request } from "@temporalabs/client";
 import { buildInvestCommands } from "../src/invest/commands.js";
 import { ownerWallet, type OwnerWallet } from "../src/invest/flow.js";
+import type { OnChain } from "../src/invest/account.js";
 import { withDomainType, withIdleUsdt } from "../src/invest/withdraw.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { writeOwnerToken } from "../src/connect/owner-tokens.js";
@@ -21,7 +22,8 @@ import type { Answer, StepView, WalletAsk } from "../src/invest/page.js";
 import { asDotted } from "./fixtures/dotted.js";
 
 const OWNER = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
-const ACCOUNT = getAddress("0x2222222222222222222222222222222222222222");
+/** OWNER's account number 5, as the account factory's own `getAddress` gives it. */
+const ACCOUNT = getAddress("0x2b503b1873babD94c5807e8332b44Ede9E5b18DC");
 const STRANGER = getAddress("0x9999999999999999999999999999999999999999");
 const STOCK = "eip155:56/erc20:0x3333333333333333333333333333333333333333";
 const NOW = Date.parse("2026-11-14T00:00:00.000Z");
@@ -101,9 +103,13 @@ afterEach(() => {
 });
 
 /** A clock that moves only when the command waits, so a watch that runs out does so after one read. */
+const ROOT = "0x015c97aa67ba578e3c54ec5942a7563ea9130e4f5f" as const;
+/** What the chain says of any account here: deployed, and OWNER's. A test that needs another answer replaces it. */
+let readAccount: (a: Address) => Promise<OnChain>;
+beforeEach(() => void (readAccount = async () => ({ deployed: true, rootValidator: ROOT, owner: OWNER })));
 const commands = (client: Client, w: OwnerWallet, readUsdt?: (a: Address) => Promise<bigint>) => {
   let t = NOW;
-  return buildInvestCommands({ client, wallet: () => w, readUsdt: readUsdt ?? (async () => { throw new Error("unexpected chain read in a unit test"); }), now: () => t, sleep: async (ms) => void (t += ms + 1), watchMs: 1, pollMs: 0 });
+  return buildInvestCommands({ client, wallet: () => w, readAccount: (a) => readAccount(a), readUsdt: readUsdt ?? (async () => { throw new Error("unexpected chain read in a unit test"); }), now: () => t, sleep: async (ms) => void (t += ms + 1), watchMs: 1, pollMs: 0 });
 };
 const run = async (client: Client, w: OwnerWallet, name: string, args: Record<string, unknown>, readUsdt?: (a: Address) => Promise<bigint>) =>
   JSON.parse(await commands(client, w, readUsdt)[name]!.handler(args as never));
@@ -330,6 +336,61 @@ describe("invest deposit", () => {
   });
 });
 
+describe("the smart account's owner", () => {
+  const deposit = async (account: string) => {
+    const log: Log = [];
+    const data = transferData(getAddress(account), RAW_100);
+    const client = api(log, {
+      deposit: () => request({ smartAccount: account, steps: [transfer({ data })] as never }),
+      submit: () => request({ state: "completed", smartAccount: account, steps: [transfer({ data, state: "landed" })] as never }),
+    });
+    const out = await run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((e: Error) => e);
+    return { out, asked: log.filter((l) => l.startsWith("wallet:")) };
+  };
+
+  it("a deposit goes to the owner's own account, on chain or not yet", async () => {
+    expect((await deposit(ACCOUNT)).asked).toEqual(["wallet:send"]);
+    readAccount = async () => ({ deployed: false });
+    expect((await deposit(ACCOUNT)).asked).toEqual(["wallet:send"]);
+  });
+
+  it("a deposit is refused before the wallet is asked: another account, another owner now, another guard, or no answer from the chain", async () => {
+    const refused = async (account: string, why: RegExp) => {
+      const { out, asked } = await deposit(account);
+      expect((out as Error).message).toMatch(why);
+      expect((out as Error).message).toMatch(/No USDT was sent \(request req_1\)/);
+      expect((out as Error).message).not.toMatch(/enrolment|authorized/);
+      expect(asked).toEqual([]);
+    };
+    await refused(STRANGER, /could not verify that smart account .* Nothing is wrong with your wallet.*you may be able to withdraw it with `treasury invest withdraw`/);
+    readAccount = async () => ({ deployed: true, rootValidator: ROOT, owner: STRANGER });
+    await refused(ACCOUNT, /does not show the connected wallet .* as the owner/);
+    readAccount = async () => ({ deployed: true, rootValidator: `0x01${"99".repeat(20)}`, owner: OWNER });
+    await refused(ACCOUNT, /does not show the connected wallet .* as the owner/);
+    readAccount = async () => { throw new Error("HTTP 503 from the node"); };
+    await refused(ACCOUNT, /could not be read from BNB Chain/);
+  }, 60_000);
+});
+
+describe("a first deposit refused after the enrolment was signed", () => {
+  it.each([
+    ["the chain cannot be read", ACCOUNT, async () => { throw new Error("503"); }],
+    ["the chain shows another owner", ACCOUNT, async () => ({ deployed: true, rootValidator: ROOT, owner: STRANGER }) as OnChain],
+    ["the account was not made for this owner", STRANGER, async () => ({ deployed: false }) as OnChain],
+  ])("says no USDT was sent, and that the enrolment was signed: %s", async (_n, account, read) => {
+    readAccount = read;
+    const log: Log = [];
+    const client = api(log, {
+      deposit: () => request({ steps: [enrol(), transfer({ state: "waiting", payload: false })] as never }),
+      submit: () => request({ smartAccount: account, steps: [enrol("completed"), transfer({ data: transferData(account, RAW_100) })] as never }),
+    });
+    const e = await run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x);
+    expect((e as Error).message).toMatch(/^refused: .*No USDT was sent\. You did sign the enrolment just now.*\(request req_1\)/);
+    expect((e as Error).message).not.toMatch(/authorized|nothing was signed/i);
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_bytes"]);
+  }, 60_000);
+});
+
 describe("invest withdraw", () => {
   const expiresAt = Math.floor(NOW / 1000) + 600;
   const typed = (o: { sale: boolean; assets: { assetId: string; amountRaw: string }[]; recipient?: string; account?: string; chainId?: number }) => ({
@@ -507,6 +568,23 @@ describe("invest withdraw", () => {
     await run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true }, async () => { throw new Error("must not read"); });
   });
 
+  it("starts only for an account that is the owner's: read on chain, or derived when it is not there yet", async () => {
+    const go = async (account: string) => {
+      const log: Log = [];
+      const e = await run(api(log, { positions: () => positions(account), withdraw: () => { throw new Error("started"); } }), wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((x: Error) => x);
+      expect(log.includes("api:withdraw")).toBe(/started/.test((e as Error).message));
+      return (e as Error).message;
+    };
+    expect(await go(STRANGER)).toMatch(/started/); // on chain, and OWNER's there: its number may be past the search
+    readAccount = async () => ({ deployed: true, rootValidator: ROOT, owner: STRANGER });
+    expect(await go(ACCOUNT)).toMatch(/does not show the connected wallet/);
+    readAccount = async () => ({ deployed: false });
+    expect(await go(ACCOUNT)).toMatch(/started/);
+    expect(await go(STRANGER)).toMatch(/not on BNB Chain yet, and Treasury could not verify/);
+    readAccount = async () => { throw new Error("no answer"); };
+    expect(await go(ACCOUNT)).toMatch(/could not be read from BNB Chain/);
+  }, 60_000);
+
   it("holds the authorizations to the request's own portfolio id, before anything is signed", async () => {
     const log: Log = [];
     // Both authorizations agree with each other, and not with the request.
@@ -533,6 +611,7 @@ describe("invest withdraw", () => {
       return e.message;
     };
     const fresh = await say(withdrawal([batch(0, t)], ""));
+    expect(await say({ ...withdrawal([batch(0, t)]), portfolioId: "" } as Request)).toBe(fresh); // an empty id is no id
     expect(fresh).toMatch(/names no portfolio.*Nothing was signed.*cancel it.*--request_id req_1 --cancel.*start a new withdrawal/s);
     for (const r of [withdrawal([{ ...batch(0, t), state: "confirming" }], ""), withdrawal([{ ...batch(0, t), state: "completed" }, batch(1, t)], ""), { ...withdrawal([batch(0, t)], ""), state: "processing" } as Request]) {
       const begun = await say(r);

@@ -25,6 +25,7 @@ import { apiClient, apiUrl, asOwner, failure, notConnected } from "./api.js";
 import { BNB_USDT } from "./chain.js";
 import { checkDeposit, depositBody, INVEST_CHAIN_ID, parseUsdt, prepareDeposit } from "./deposit.js";
 import { drive, ownerWallet, summary, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
+import { assertMayReceive, assertMayWithdraw, readAccount } from "./account.js";
 import { checkWithdrawal, holdingOf, listsUsdt, portfolioIdOf, prepareWithdrawal, readIdleUsdt, withIdleUsdt } from "./withdraw.js";
 
 /** One JSON document, the way every treasury command answers. */
@@ -49,6 +50,8 @@ export interface InvestDeps {
   now?: () => number;
   /** The USDT a smart account holds on BNB Chain, raw (tests pass one that answers without a network). */
   readUsdt?: (account: Address) => Promise<bigint>;
+  /** What BNB Chain says of a smart account (tests pass one that answers without a network). */
+  readAccount?: typeof readAccount;
   sleep?: (ms: number) => Promise<void>;
   watchMs?: number;
   pollMs?: number;
@@ -172,7 +175,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     {
       title: "Deposit USDT into a Smart Growth portfolio",
       description:
-        "Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to the smart account the request names, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in `invest products`. Answers with the request and its state: `completed` once the transfer has landed and been verified by the API. A request still settling is read again with `invest request`. Never repeat a deposit whose transfer was sent: read its request first." +
+        "Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in `invest products`. Answers with the request and its state: `completed` once the transfer has landed and been verified by the API. A request still settling is read again with `invest request`. Never repeat a deposit whose transfer was sent: read its request first." +
         ` ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg,
@@ -187,7 +190,16 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           await portfolio(c, product);
           const r = await call(o, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure("The API did not start the deposit", r);
-          return drive(r.body, o, { check: (q) => checkDeposit(q, raw), prepare: (q, s) => prepareDeposit(q, s, raw, product) }, driveDeps(w, c));
+          // The account a transfer pays is tied to this owner right before the wallet is asked to send to it.
+          let enrolled = false;
+          const prepare = async (q: Request, s: Request["steps"][number]) => {
+            const p = prepareDeposit(q, s, raw, product);
+            if (p.ask.kind === "send") await assertMayReceive(o, getAddress(q.smartAccount as Address), { requestId: q.requestId, enrolled, read: deps.readAccount });
+            // The transfer is prepared only once the enrolment before it was signed and taken by the API.
+            else enrolled = true;
+            return p;
+          };
+          return drive(r.body, o, { check: (q) => checkDeposit(q, raw), prepare }, driveDeps(w, c));
         },
         settledText,
       );
@@ -200,7 +212,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     {
       title: "Withdraw everything from a Smart Growth portfolio",
       description:
-        "Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. `all` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. Every authorization is checked before the wallet sees it: it must debit the smart account the positions name, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with `invest request`." +
+        "Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. `all` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. The smart account the positions name must be the connected wallet's. Every authorization is checked before the wallet sees it: it must debit that account, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with `invest request`." +
         ` ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg,
@@ -215,6 +227,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           const pos = await call(o, w, c, (cl, token) => cl.positions.list({}, { ownerToken: token }));
           if (!pos.ok) throw failure("The positions could not be read", pos);
           let h = holdingOf(pos.body.positions, product);
+          await assertMayWithdraw(o, h.smartAccount, deps.readAccount);
           // Funded but not yet rebalanced: the API lists the idle USDT in `idleUsd` only, so read the exact amount from the chain.
           if (!listsUsdt(h)) {
             const idleUsd = pos.body.positions.find((x) => x.product === product && x.kind === "portfolio")?.idleUsd;

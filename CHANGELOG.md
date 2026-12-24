@@ -18,6 +18,9 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   confirmed.
 - **`invest withdraw` checks every authorization against the portfolio its request names**, from the first answer to the
   last, and refuses a request that names none.
+- **`invest deposit` and `invest withdraw` check the smart account's owner before a transfer or an authorization.** The
+  account must be one made for the connected wallet and, when it is on chain, still owned by it. See the
+  [security model](docs/security-model.md).
 
 ## [v0.2.1] - 2026-12-24
 

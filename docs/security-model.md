@@ -246,6 +246,12 @@ trusted. What protects this path:
   account the API's positions name, pay the connected wallet, settle in USDT on BNB Chain, expire within the hour,
   and ask in total for no more of any asset than the account holds. A refused check stops the command; nothing more
   is signed or sent.
+- **The smart account is checked to be yours** (`src/invest/account.ts`). The API names it, but its address is computed
+  from its owner's address and a number, so Treasury derives your accounts' addresses itself and sends a deposit only to
+  one of them. When the account is already on chain, Treasury also reads its current owner there, and it must be the
+  connected wallet. A withdrawal starts only from an account whose owner on chain is the connected wallet, or, before it
+  is on chain, from one derived for it. If the chain cannot be read, or no address matches,
+  no transfer is sent and no withdrawal is authorized.
 - **One balance is read from the chain, and cross-checked.** A funded account that has not yet rebalanced holds only
   idle USDT, which the API lists as a rounded `idleUsd` figure with no raw balance. For such an account, and only
   for `invest withdraw`, Treasury reads the account's exact USDT balance from BNB Chain's public RPC (one `balanceOf`
@@ -266,15 +272,17 @@ trusted. What protects this path:
 
 **What this cannot check:**
 
-- **The smart account a deposit pays comes from the API.** Only the provider knows it; the enrolment opens it. The
-  transfer still pays exactly that account, and the API verifies on chain that it left the owner's wallet for it.
+- **Which portfolio a smart account serves is the API's word.** Treasury checks who owns the account, not which
+  portfolio it was opened for.
+- **An account past the first 100,000 numbers of its owner.** Treasury cannot derive it, so it refuses a deposit to it.
+  A withdrawal from it still works, by its owner on chain.
 - **The enrolment signature is blind.** It is a 32-byte hash the provider builds and does not document. The check
   confirms its kind, purpose, chain and length, nothing about what it commits to, and many smart accounts accept
   a `personal_sign` over a 32-byte hash as their own signature. The page says it is a code that cannot be read, to
   be signed only for a deposit the owner just started. Only this form is taken: an enrolment in any other form (a
   contract wallet's typed-data one, for example) is refused before anything is signed.
-- **The portfolio id a withdrawal names** is read from its first authorization, since the request does not carry
-  it; every other authorization is held to it. The account it debits is bound separately, to the positions.
+- **The portfolio id a withdrawal names** is the request's own, taken from the API's first answer. Every authorization
+  and every later answer is held to it, and a request that names none is refused.
 - **The API's word on state.** Positions, balances and a request's state are the API's reading; the withdrawal
   bound is only as independent as that reading.
 
