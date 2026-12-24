@@ -58,7 +58,7 @@ export const DISCLOSURES = {
 
 /**
  * What an owner reads before anything is signed for a portfolio deposit (`invest deposit`), after the portfolio's own fee
- * and terms (`src/invest/terms.ts`). The sentence about the partner's key is the one the Tempora Labs web app shows.
+ * and terms (`src/invest/terms.ts`).
  */
 export const PORTFOLIO_DISCLOSURES = [
   "Our trading partner trades for your smart account without asking you again. During a trade, your money leaves your smart account and passes through accounts or contracts our partner uses. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",

@@ -10,16 +10,24 @@ import { PORTFOLIO_DISCLOSURES } from "../disclosures.js";
 /** A product as the API lists it. */
 export type Portfolio = Extract<Awaited<ReturnType<Client["products"]["list"]>>, { ok: true }>["body"]["products"][number];
 
+/** A percentage as the API gives it, to at least two decimals and never rounded: a fee is not shown lower than it is. */
+const pct = (n: number): string => (Number(n.toFixed(2)) === n ? n.toFixed(2) : n.toLocaleString("en-US", { maximumSignificantDigits: 17 }));
+
+const isFee = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
 /** One line each, in the order the page shows them; undefined when the API's answer does not carry terms that can be read. */
 export function portfolioTerms(p: Portfolio): string[] | undefined {
   const { swapFeePct: fee, platformFeeConfirmed, text } = (p.terms as Partial<Portfolio["terms"]> | undefined) ?? {};
-  if (!(fee === null || (typeof fee === "number" && Number.isFinite(fee))) || typeof platformFeeConfirmed !== "boolean") return undefined;
+  const warnings = p.warnings ?? [];
+  if (!(fee === null || isFee(fee)) || typeof platformFeeConfirmed !== "boolean") return undefined;
+  if (!(text === undefined || typeof text === "string") || !isTexts(warnings)) return undefined;
   return [
-    fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
-    ...(platformFeeConfirmed ? [] : ["Platform fee: not confirmed yet."]),
+    fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${pct(fee)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+    platformFeeConfirmed ? "Platform fee: confirmed, but the Tempora API gives no figure here. Find out what it is before you deposit." : "Platform fee: not confirmed yet.",
     ...(text ? [text] : []),
     ...(p.status === "live" ? [] : [`This portfolio's status is ${p.status}. Any deposit is real money.`]),
-    ...(p.warnings ?? []),
+    ...warnings,
     ...PORTFOLIO_DISCLOSURES,
   ];
 }

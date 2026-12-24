@@ -69486,15 +69486,20 @@ async function assertMayWithdraw(owner, account, read = readAccount) {
 }
 
 // src/invest/terms.ts
+var pct = (n) => Number(n.toFixed(2)) === n ? n.toFixed(2) : n.toLocaleString("en-US", { maximumSignificantDigits: 17 });
+var isFee = (n) => typeof n === "number" && n >= 0 && n <= 100;
+var isTexts = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
 function portfolioTerms(p) {
   const { swapFeePct: fee, platformFeeConfirmed, text: text3 } = p.terms ?? {};
-  if (!(fee === null || typeof fee === "number" && Number.isFinite(fee)) || typeof platformFeeConfirmed !== "boolean") return void 0;
+  const warnings = p.warnings ?? [];
+  if (!(fee === null || isFee(fee)) || typeof platformFeeConfirmed !== "boolean") return void 0;
+  if (!(text3 === void 0 || typeof text3 === "string") || !isTexts(warnings)) return void 0;
   return [
-    fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
-    ...platformFeeConfirmed ? [] : ["Platform fee: not confirmed yet."],
+    fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${pct(fee)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+    platformFeeConfirmed ? "Platform fee: confirmed, but the Tempora API gives no figure here. Find out what it is before you deposit." : "Platform fee: not confirmed yet.",
     ...text3 ? [text3] : [],
     ...p.status === "live" ? [] : [`This portfolio's status is ${p.status}. Any deposit is real money.`],
-    ...p.warnings ?? [],
+    ...warnings,
     ...PORTFOLIO_DISCLOSURES
   ];
 }
