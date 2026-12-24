@@ -247,15 +247,6 @@ export function ctokensToLiquidity(ctokens: bigint, r: ReserveView): bigint {
   return (ctokens * totalSupplySf(r)) / (r.collateralMintTotalSupply * SF_ONE);
 }
 
-/**
- * A reserve's share price — liquidity per ctoken — as an 18-decimal fixed-point bigint. `0n` for a reserve
- * with no ctokens.
- */
-export function reserveSharePrice1e18(r: ReserveView): bigint {
-  if (r.collateralMintTotalSupply === 0n) return 0n;
-  return (totalSupplySf(r) * 10n ** 18n) / (r.collateralMintTotalSupply * SF_ONE);
-}
-
 /** What the vault holds, by reserve and in total: kvault's own AUM rule, at stored reserve state. */
 export interface VaultHoldings {
   readonly idle: bigint;

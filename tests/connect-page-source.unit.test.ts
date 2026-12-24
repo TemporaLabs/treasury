@@ -123,19 +123,20 @@ describe("the connect page's source", () => {
   });
 
   it("the plan view sends exactly the step the process holds now, and nothing for a step that is not ready", () => {
-    const send = sendBody(plan, "async (leg: LegView, _call: PlanCall, index: number, chainId: number)");
+    const send = sendBody(plan, "async (leg: LegView, index: number, chainId: number)");
     expect(send).toMatch(/const call = live\.current\.chain === "solana" \? undefined : live\.current\.calls\[index\];/);
     expect(send).toMatch(/if \(!call \|\| !call\.to \|\| !call\.data\) throw/);
     expect(send).toMatch(/const tx = \{ from: wallet\.address, to: call\.to, data: call\.data, value: call\.value \};/);
     expect(send.indexOf("const live = await readInfo()")).toBeLessThan(send.indexOf("const call ="));
     expect(send.indexOf("const call =")).toBeLessThan(send.indexOf("eth_sendTransaction"));
-    expect(send).not.toMatch(/\b_call\.(to|data|value)\b/);
+    // No other source for what is sent: the step this tab rendered is not even passed in.
+    expect(plan).toMatch(/r = await sendCall\(leg, i, step\.chainId\);/);
   });
 
   it("the confirm and plan views read the time left again after the wallet's network switch, just before the send", () => {
     for (const [code, start] of [
       [main, "const send = useCallback(async () => {"],
-      [plan, "async (leg: LegView, _call: PlanCall, index: number, chainId: number)"],
+      [plan, "async (leg: LegView, index: number, chainId: number)"],
     ] as const) {
       const send = sendBody(code, start);
       const afterSwitch = send.slice(send.indexOf("switchChain"), send.indexOf("eth_sendTransaction"));

@@ -23,8 +23,7 @@ export interface Session {
 
 /** The directory every connect file lives in (`TREASURY_CONNECT_HOME` moves it). */
 export const connectDir = () => connectHome() ?? join(homedir(), ".config", "treasury");
-const dir = connectDir;
-export const sessionPath = () => join(dir(), "connect-session.json");
+export const sessionPath = () => join(connectDir(), "connect-session.json");
 
 export function readSession(): Session | undefined {
   let raw: string;
@@ -45,7 +44,7 @@ export function readSession(): Session | undefined {
 }
 
 function writeOwnerOnly(path: string, value: unknown): void {
-  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  mkdirSync(connectDir(), { recursive: true, mode: 0o700 });
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   // `mode` applies only when the file is created; an existing file keeps its own.
   chmodSync(path, 0o600);
@@ -70,7 +69,7 @@ export function clearSession(): boolean {
  * The connected SOLANA account, kept apart from the EVM one: an operator can be connected on both at once,
  * with different wallets, and a command for a vault on one chain family reads only that family's session.
  */
-export const solanaSessionPath = () => join(dir(), "connect-session-solana.json");
+export const solanaSessionPath = () => join(connectDir(), "connect-session-solana.json");
 
 export function readSolanaSession(): Session | undefined {
   try {
@@ -98,7 +97,7 @@ export function clearSolanaSession(): boolean {
 }
 
 /** The one acknowledgement waiting for `--ack` (`ack.ts`). Issuing another replaces it. */
-export const pendingAckPath = () => join(dir(), "connect-ack.json");
+export const pendingAckPath = () => join(connectDir(), "connect-ack.json");
 
 export function writePendingAck(a: PendingAck): void {
   writeOwnerOnly(pendingAckPath(), a);
@@ -119,7 +118,7 @@ export function clearPendingAck(): void {
 }
 
 /** The one plan (`connect plan`, `ack.ts`) and its legs' progress. Issuing another replaces it. */
-export const planPath = () => join(dir(), "connect-plan.json");
+export const planPath = () => join(connectDir(), "connect-plan.json");
 
 export function writePlan(p: PendingPlan): void {
   writeOwnerOnly(planPath(), p);
@@ -147,7 +146,7 @@ export function clearPlan(): void {
  * process that holds it and when its page expires; a file whose process has gone, or whose page has
  * expired, is left over from a run that never closed it, and is replaced.
  */
-export const pageLockPath = () => join(dir(), "connect-page.lock");
+export const pageLockPath = () => join(connectDir(), "connect-page.lock");
 
 /** A lock file this young that does not parse yet is still being written by the process that made it. */
 const LOCK_WRITE_GRACE_MS = 2_000;
@@ -257,7 +256,7 @@ export async function claimPageLock(
   ttlMs: number,
   { beatMs = LOCK_BEAT_MS, waitMs = 2 * LOCK_BEAT_MS + 1_000 }: { beatMs?: number; waitMs?: number } = {},
 ): Promise<{ setPort: (port: number) => void; release: () => void }> {
-  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  mkdirSync(connectDir(), { recursive: true, mode: 0o700 });
   const path = pageLockPath();
   // Tells this claim from a later one in the same file; not a secret.
   const token = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;

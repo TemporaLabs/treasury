@@ -295,7 +295,7 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
 
   /** Sends one call of the current leg; resolves with the process's reply, or undefined once the plan stopped here. */
   const sendCall = useCallback(
-    async (leg: LegView, _call: PlanCall, index: number, chainId: number): Promise<Record<string, unknown> | undefined> => {
+    async (leg: LegView, index: number, chainId: number): Promise<Record<string, unknown> | undefined> => {
       if (!wallet) throw new Error("the connected wallet is not available on this page");
       let hash: string | undefined;
       let stage: "prepare" | "estimate" | "send" = "prepare";
@@ -427,7 +427,7 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
           r = await sendSolana(leg);
         } else {
           for (let i = step.next; i < step.calls.length; i++) {
-            r = await sendCall(leg, step.calls[i]!, i, step.chainId);
+            r = await sendCall(leg, i, step.chainId);
             if (!r || r["stop"]) break;
           }
         }
