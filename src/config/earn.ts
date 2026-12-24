@@ -79,6 +79,13 @@ export const EARN = {
   /** How often `connect` reads a vault request again while a step settles. */
   requestPollMs: 3_000,
 
+  /**
+   * How many more times `connect` reads a request that still lists the step just sent as ready, before it stops: the
+   * API can take a while to show a sent step as recorded. At `requestPollMs` apart, about 90 seconds (#269 saw it
+   * recorded about a minute later).
+   */
+  sentStepReads: 30,
+
   /** Fixtures the unit tiers share. */
   fixtures: {
     /** An address that has never touched any vault — the negative control for access checks. */
