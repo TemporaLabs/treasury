@@ -38,7 +38,8 @@ describe("the owner-token file", () => {
     expect(readOwnerToken(KEY, NOW)).toBe("tok-1");
     expect(ownerTokensPath()).toBe(join(home, "owner-tokens.json"));
     expect(ownerTokensPath()).not.toBe(sessionPath());
-    expect(statSync(ownerTokensPath()).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes: it reports 0o666 whatever was asked for.
+    if (process.platform !== "win32") expect(statSync(ownerTokensPath()).mode & 0o777).toBe(0o600);
     // No temporary file is left behind by the write.
     expect(readdirSync(home)).toEqual(["owner-tokens.json"]);
   });

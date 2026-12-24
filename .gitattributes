@@ -1,0 +1,4 @@
+# Every text file is checked out with LF on every system, whatever core.autocrlf says. The committed build outputs
+# must rebuild byte for byte (`prepack` and CI compare them), and some tests read source files as text.
+* text=auto eol=lf
+*.webp binary

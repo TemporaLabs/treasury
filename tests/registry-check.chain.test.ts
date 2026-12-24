@@ -153,6 +153,8 @@ const run = async (rpc: string, arbitrumServes = 42161): Promise<{ status: numbe
     const { stdout, stderr } = await exec("npx", ["tsx", "scripts/registry-check.ts"], {
       cwd: pkgRoot,
       timeout: 120_000,
+      // On Windows `npx` is `npx.cmd`, which only a shell can run. Every argument here is fixed text.
+      shell: process.platform === "win32",
       // Only the RPCs are supplied — one per chain, each a path on the one mock host. No fund
       // variables exist in this environment, and the ones that used to matter are set to values that
       // would break the script if it still read them. `arbitrumServes` lets one test hand the
