@@ -1,5 +1,5 @@
 /**
- * The smart account a portfolio's money sits in, checked from the owner's side: the API names it, and nothing is sent to
+ * The smart account a portfolio's deposits go to, checked from the owner's side: the API names it, and nothing is sent to
  * it or authorized from it until this file has tied it to the connected wallet.
  *
  * The account is a Kernel v3.1 account. Its address is a CREATE2 address whose hash includes the owner, so an address
