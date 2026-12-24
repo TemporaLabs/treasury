@@ -4,6 +4,14 @@ All notable changes to Agent Treasury are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 Pre-1.0, minor versions may change tool names, schemas and behaviour.
 
+## [Unreleased]
+
+### Added
+- **A propose-only setting, `TREASURY_PROPOSE_ONLY=1`.** Treasury then reads, quotes and prepares unsigned steps, and
+  refuses every `connect` command, `earn submit`, `invest deposit`, `invest withdraw`, `--cancel` on a request, and any
+  page. A value other than `1`, `0` or nothing refuses every command. See
+  [configuration](docs/configuration.md#propose-only).
+
 ## [v0.2.1] - 2026-12-24
 
 ### Fixed

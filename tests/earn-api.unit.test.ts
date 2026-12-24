@@ -630,6 +630,28 @@ describe("the sign-in", () => {
     expect(audiences).toEqual(["both"]);
     expect(readOwnerToken(tokenKeyFor(OWNER), NOW)).toBe("tok-new");
   });
+
+  it("under TREASURY_PROPOSE_ONLY a read that needs a sign-in is refused before any page starts; a kept token still answers", async () => {
+    const opened: string[] = [];
+    const positions = () => ({ positions: [] });
+    // The shipped wallet, whose page is the real one: only the browser is replaced.
+    const read = (log: Log) => buildCommands({ mcp: mcp(log, { positions }), client: http(log), now: () => NOW, walletDeps: { now: () => NOW, ttlMs: 300, open: (u) => (opened.push(u), true) } })["earn_balance"]!.handler({} as never);
+    try {
+      process.env["TREASURY_PROPOSE_ONLY"] = "1";
+      expect(JSON.parse(await read([])).position).toBe("none");
+      rmSync(join(home, "owner-tokens.json"), { force: true });
+      const log: Log = [];
+      await expect(read(log)).rejects.toThrow(/TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed/);
+      expect(log).toEqual(["mcp:product", "http:sign_in_challenge"]);
+      expect(opened).toEqual([]);
+      // Control: with the setting off, the same read does open the page.
+      delete process.env["TREASURY_PROPOSE_ONLY"];
+      await expect(read([])).rejects.toThrow();
+      expect(opened).toHaveLength(1);
+    } finally {
+      delete process.env["TREASURY_PROPOSE_ONLY"];
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

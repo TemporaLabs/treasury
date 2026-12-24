@@ -53139,6 +53139,56 @@ function openBrowser(url2) {
 // src/connect/http.ts
 import http2 from "http";
 import { randomBytes as randomBytes3, timingSafeEqual } from "crypto";
+
+// registry/propose-only.json
+var propose_only_default = {
+  schema: 1,
+  commands: {
+    earn_vaults: { class: "read", flags: {} },
+    earn_terms: { class: "read", flags: { "--vault": "read", "--chain": "read" } },
+    earn_status: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read" } },
+    earn_quote: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read", "--direction": "read" } },
+    earn_prepare_deposit: { class: "prepare", flags: { "--vault": "prepare", "--chain": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--terms_sha256": "prepare", "--receiver": "prepare" } },
+    earn_prepare_withdraw: { class: "prepare", flags: { "--vault": "prepare", "--chain": "prepare", "--receiver": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--all": "prepare", "--shares_exact": "prepare" } },
+    earn_submit: { class: "refused", flags: { "--request_id": "refused", "--step_id": "refused", "--tx_hash": "refused", "--nonce": "refused", "--from": "refused", "--block": "refused" } },
+    earn_request: { class: "read", flags: { "--request_id": "read", "--tx_hash": "read", "--cancel": "refused" } },
+    earn_balance: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read" } },
+    connect_status: { class: "refused", flags: {} },
+    connect_wallet: { class: "refused", flags: { "--chain": "refused" } },
+    connect_disconnect: { class: "refused", flags: {} },
+    connect_deposit: { class: "refused", flags: { "--vault": "refused", "--chain": "refused", "--amount_usdc": "refused", "--receiver": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused" } },
+    connect_withdraw: { class: "refused", flags: { "--vault": "refused", "--chain": "refused", "--receiver": "refused", "--amount_usdc": "refused", "--all": "refused", "--shares_exact": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused" } },
+    connect_plan: { class: "refused", flags: { "--legs": "refused", "--ack": "refused", "--status": "refused", "--run": "refused" } },
+    invest_products: { class: "read", flags: {} },
+    invest_balance: { class: "read", flags: {} },
+    invest_deposit: { class: "refused", flags: { "--product": "refused", "--amount_usdt": "refused" } },
+    invest_withdraw: { class: "refused", flags: { "--product": "refused", "--all": "refused" } },
+    invest_request: { class: "read", flags: { "--request_id": "read", "--tx_hash": "read", "--cancel": "refused" } }
+  }
+};
+
+// src/propose-only.ts
+var COMMANDS = propose_only_default.commands;
+function proposeOnly() {
+  const v = (process.env["TREASURY_PROPOSE_ONLY"] ?? "").trim();
+  if (v === "" || v === "0") return false;
+  if (v === "1") return true;
+  throw new Error("TREASURY_PROPOSE_ONLY must be 1 (on) or 0 (off), or left unset (off). It holds something else, so no command runs until it is fixed");
+}
+var runs = (c) => c === "read" || c === "prepare";
+function proposeOnlyRefusal(tool, flags) {
+  if (!proposeOnly()) return void 0;
+  const why = "TREASURY_PROPOSE_ONLY is on, so Treasury only reads, quotes and prepares unsigned steps. Nothing was opened, sent or changed";
+  const entry = Object.hasOwn(COMMANDS, tool) ? COMMANDS[tool] : void 0;
+  if (!entry || !runs(entry.class)) return `refused: ${tool.replace("_", " ")} does not run: ${why}`;
+  const flag = flags.find((f) => !Object.hasOwn(entry.flags, `--${f}`) || !runs(entry.flags[`--${f}`]));
+  return flag === void 0 ? void 0 : `refused: ${tool.replace("_", " ")} does not take --${flag}: ${why}`;
+}
+function assertPagesAllowed() {
+  if (proposeOnly()) throw new Error("refused: this needs a page for the wallet's owner to sign in or confirm, and TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed");
+}
+
+// src/connect/http.ts
 var MAX_BODY_BYTES = 16 * 1024;
 var LOCK_MARGIN_MS = 6e4;
 var CANCEL_GRACE_MS = 3e4;
@@ -53149,6 +53199,7 @@ var same2 = (a, b) => {
 };
 var newSecret = () => randomBytes3(24).toString("hex");
 async function serveOnce(flow) {
+  assertPagesAllowed();
   const secret = flow.secret ?? newSecret();
   let origin = "";
   let settled = false;
@@ -69667,9 +69718,17 @@ async function run(argv) {
     return fail(`unknown command ${JSON.stringify(`${skill} ${second}`)}; commands: ${mine.map(([n]) => n.slice(skill.length + 1)).join(", ")}`);
   }
   if (rest[0] === "--help" || rest[0] === "-h") return { stdout: JSON.stringify(describe3(skill, name, command), null, 2), code: 0 };
+  const refusal = (flags) => {
+    const why = proposeOnlyRefusal(name, flags);
+    return why === void 0 ? void 0 : { stderr: JSON.stringify({ error: why, refused: "propose_only", command: name }, null, 2), code: 1 };
+  };
   let args;
   try {
+    const refusedCommand = refusal([]);
+    if (refusedCommand) return refusedCommand;
     args = parseFlags(command, rest);
+    const refusedFlag = refusal(Object.keys(args).filter((k) => args[k] !== void 0));
+    if (refusedFlag) return refusedFlag;
   } catch (e4) {
     return fail(e4 instanceof Error ? e4.message : String(e4));
   }
