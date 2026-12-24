@@ -127,6 +127,39 @@ describe("whether a Solana transaction landed as acknowledged", () => {
     expect(v.detail).toMatch(/fell by 1\.99999 USDC, not the 2 USDC acknowledged/);
   });
 
+  describe("a deposit into a nearly empty vault, where the program's rounding is more than a share unit's price", () => {
+    // Measured on a fork: 1,000 shares issued, backed by 3015.485929676607682505 base units. The program minted
+    // floor(2,000,000 × 1000 / 3016) = 663,129 shares and charged ceil(663,129 × 3015.4859… / 1000) = 1,999,657.
+    const landed = (taken: bigint, issuedBefore?: bigint) =>
+      verifySolanaLanded(
+        rpc({ confirmationStatus: "confirmed" }, { pre: [bal(vault.asset.address, "5000000")], post: [bal(vault.asset.address, (5_000_000n - taken).toString()), bal(vault.sharesMint, "663129")] }),
+        SIG,
+        deposit,
+        ACCOUNT,
+        { ...opts, ...(issuedBefore !== undefined ? { issued: new Map([[BUILT, issuedBefore]]) } : {}) },
+      );
+
+    it("what it took on the fork: matched", async () => {
+      const v = await landed(1_999_657n, 1_000n);
+      expect(v.verified, v.detail).toBe("matched");
+    });
+
+    it("the most that rounding explains is matched, and one base unit more is a mismatch", async () => {
+      expect((await landed(1_999_334n, 1_000n)).verified).toBe("matched");
+      expect((await landed(1_999_333n, 1_000n)).verified).toBe("mismatch");
+    });
+
+    it("the same shortfall in a large vault, or with no count of the shares issued, is a mismatch", async () => {
+      expect((await landed(1_999_657n, 1_000_000_000n)).verified).toBe("mismatch");
+      expect((await landed(1_999_657n)).verified).toBe("mismatch");
+      expect((await landed(1_999_657n, 0n)).verified).toBe("mismatch");
+    });
+
+    it("a deposit that took nothing is a mismatch, however few shares were issued", async () => {
+      expect((await landed(0n, 1n)).verified).toBe("mismatch");
+    });
+  });
+
   it("a withdrawal short by up to one share unit per withdraw instruction is rounding: matched; by more, or with no withdraw instruction, mismatch", async () => {
     const landed = (burnedTo: string, withdrawLegs: number) =>
       verifySolanaLanded(rpc({ confirmationStatus: "confirmed" }, { pre: [bal(vault.sharesMint, "3000000"), bal(vault.asset.address, "5000000", VAULT_SIDE)], post: [bal(vault.sharesMint, burnedTo), bal(vault.asset.address, "999000"), bal(vault.asset.address, "4001000", VAULT_SIDE)], withdrawLegs }), SIG, withdraw, ACCOUNT, opts);

@@ -165,7 +165,15 @@ export async function verifySolanaLanded(
   signature: string,
   intent: SolanaIntent,
   account: string,
-  opts: { attempts?: number; delayMs?: number; deadline: number; built: ReadonlySet<string>; simulated?: ReadonlyMap<string, bigint> },
+  opts: {
+    attempts?: number;
+    delayMs?: number;
+    deadline: number;
+    built: ReadonlySet<string>;
+    simulated?: ReadonlyMap<string, bigint>;
+    /** The shares the vault had issued when each deposit was built, by its blockhash: how far its rounding can go. */
+    issued?: ReadonlyMap<string, bigint>;
+  },
 ): Promise<Verdict> {
   const sig = signature as Signature;
   for (let i = 0; i < (opts.attempts ?? 45) && Date.now() < opts.deadline; i++) {
@@ -193,9 +201,15 @@ export async function verifySolanaLanded(
       if (intent.kind === "deposit") {
         if (shares <= 0n) return { verified: "mismatch", detail: `the transaction landed but the account received no ${intent.vault.symbol} shares` };
         // The program mints whole share units and takes only the asset that backs them, so it can take less than
-        // asked by up to one share unit's worth (measured: 1,999,999 of 2,000,000). Short by more is not this deposit.
+        // asked. It sizes the mint on the vault's total rounded UP to a base unit, and charges on the exact total, so
+        // it is short by less than one share unit's price plus (shares + 1) / (shares issued before) base units. The
+        // second part is under a base unit in a large vault, and most of the gap in a nearly empty one (measured on a
+        // fork: 1,999,657 of 2,000,000 with 1,000 shares issued). Short by more is not this deposit. With no count of
+        // the shares issued, only one share unit's price and a base unit are allowed.
         const taken = -asset;
-        if (taken < intent.raw && (intent.raw - taken) * shares >= taken + shares) {
+        const issued = opts.issued?.get(message.recentBlockhash) ?? 0n;
+        const roundingOnly = issued > 0n ? (intent.raw - taken) * shares * issued < taken * issued + (shares + 1n) * shares : (intent.raw - taken) * shares < taken + shares;
+        if (taken <= 0n || (taken < intent.raw && !roundingOnly)) {
           return { verified: "mismatch", detail: `the transaction landed, but the account's ${a.symbol} fell by ${formatAmount(-asset > 0n ? -asset : 0n, a.decimals)} ${a.symbol}, not the ${formatAmount(intent.raw, a.decimals)} ${a.symbol} acknowledged` };
         }
         if (-asset > intent.raw) {
@@ -243,7 +257,7 @@ export async function verifySolanaLanded(
 }
 
 /** Builds the intent's transaction now, holds it to the intent through the gate, and simulates it. */
-export async function buildForIntent(rpc: SolanaRpc, intent: SolanaIntent, account: string): Promise<{ wire: string; expiresAfterBlockHeight: string; blockhash: string; received?: bigint }> {
+export async function buildForIntent(rpc: SolanaRpc, intent: SolanaIntent, account: string): Promise<{ wire: string; expiresAfterBlockHeight: string; blockhash: string; received?: bigint; issuedBefore?: bigint }> {
   const v = await readVault(rpc, intent.vault);
   const ixs = intent.kind === "deposit" ? await depositInstructions(v, account, intent.raw) : await withdrawInstructions(v, account, intent.raw);
   const life = await freshLifetime(rpc);
@@ -255,6 +269,7 @@ export async function buildForIntent(rpc: SolanaRpc, intent: SolanaIntent, accou
   if (intent.kind === "deposit") {
     const sim = await simulate(rpc, ixs, account, []);
     if (!sim.ok) throw new Error(`the simulated deposit fails at slot ${sim.slot}: ${describeSimulation(sim)}`);
+    return { wire, expiresAfterBlockHeight: life.lastValidBlockHeight.toString(), blockhash: life.blockhash, issuedBefore: v.state.sharesIssued };
   } else {
     // A leg the program caps would land as a partial withdrawal with no error, so the shares it burns are
     // checked here, before the page opens, rather than only after it lands.
@@ -264,7 +279,6 @@ export async function buildForIntent(rpc: SolanaRpc, intent: SolanaIntent, accou
     if (partial) throw new Error(`refused: ${partial}`);
     return { wire, expiresAfterBlockHeight: life.lastValidBlockHeight.toString(), blockhash: life.blockhash, ...(received !== undefined ? { received } : {}) };
   }
-  return { wire, expiresAfterBlockHeight: life.lastValidBlockHeight.toString(), blockhash: life.blockhash };
 }
 
 /** One Solana intent's confirm core: the build at the operator's press, and the verdict on what landed, without the page around it. */
@@ -300,6 +314,8 @@ export async function prepareConfirmSolana(
   const built = new Set<string>();
   // What the simulation of each built withdrawal paid, by its blockhash: the landed one is held to it.
   const simulated = new Map<string, bigint>();
+  // The shares issued when each deposit was built, by its blockhash.
+  const issued = new Map<string, bigint>();
   let stopReason: string | undefined;
   const a = intent.vault.asset;
   const description =
@@ -339,8 +355,9 @@ export async function prepareConfirmSolana(
     build: async () => {
       if (done.length > 0) return { ok: false, reason: "the transaction was already sent" };
       try {
-        const { received, ...reply } = await buildForIntent(rpc, intent, account);
+        const { received, issuedBefore, ...reply } = await buildForIntent(rpc, intent, account);
         built.add(reply.blockhash);
+        if (issuedBefore !== undefined) issued.set(reply.blockhash, issuedBefore);
         if (received !== undefined) simulated.set(reply.blockhash, received);
         return { ok: true, reply };
       } catch (e) {
@@ -361,7 +378,7 @@ export async function prepareConfirmSolana(
       done.push(entry);
       let verdict: Verdict;
       try {
-        verdict = await verifySolanaLanded(rpc, sig, intent, account, { ...verifyOpts, deadline, built, simulated });
+        verdict = await verifySolanaLanded(rpc, sig, intent, account, { ...verifyOpts, deadline, built, simulated, issued });
       } catch (e) {
         verdict = { verified: "unverified", detail: `could not check ${sig}: ${redactEndpoints(e instanceof Error ? e.message : String(e))}; look it up before retrying anything` };
       }
