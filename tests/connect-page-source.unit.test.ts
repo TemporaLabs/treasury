@@ -92,6 +92,13 @@ describe("the connect page's source", () => {
     expect(send).not.toMatch(/\bask\.(to|data)\b/);
   });
 
+  it("the invest view shows a step's terms, every line, above the button that asks the wallet", () => {
+    expect(invest).toMatch(/\{shown\?\.terms && !phase\.done && \(/);
+    const terms = invest.search(/shown\.terms\.map\(\(t\) => \(\s*<li key=\{t\}>\{t\}<\/li>\s*\)\)/);
+    expect(terms).toBeGreaterThan(0);
+    expect(terms).toBeLessThan(invest.indexOf('"Sign in wallet"'));
+  });
+
   it("the invest view never says a transfer was not sent once the wallet was asked to send it", () => {
     // `sending` is set on the line before the send, and an error after it, with no hash, is "not confirmed sent".
     expect(invest).toMatch(/sending = true;\n\s*hash = \(await provider\.request\(\{ method: "eth_sendTransaction"/);
