@@ -42,7 +42,7 @@ const SEL = { decimals: "0x313ce567", symbol: "0x95d89b41", name: "0x06fdde03", 
  * `rateLimit` makes the TRANSPORT fail for one selector — HTTP 429, the way a public endpoint
  * refuses under load — which must read as "not checked" and never as a disagreement.
  */
-function startMock(corrupt?: { address: string; symbol: string }, corruptDeployment?: { address: string }, rateLimit?: { selector: string }): Promise<{ url: string; methods: Set<string>; perAddress: Map<string, Set<string>>; askedOn: Map<string, Set<number>>; close: () => Promise<void>; server: Server }> {
+function startMock(corrupt?: { address: string; symbol: string }, corruptDeployment?: { address: string }, rateLimit?: { selector: string }, corruptAsset?: { chainId: number; address: string; decimals: number }): Promise<{ url: string; methods: Set<string>; perAddress: Map<string, Set<string>>; askedOn: Map<string, Set<number>>; close: () => Promise<void>; server: Server }> {
   const methods = new Set<string>();
   /** address → the chain endpoints it was asked through. A row must be read on its own chain only. */
   const askedOn = new Map<string, Set<number>>();
@@ -89,6 +89,14 @@ function startMock(corrupt?: { address: string; symbol: string }, corruptDeploym
     if (req.method === "eth_call") {
       const call = (req.params?.[0] ?? {}) as { to?: string; data?: string };
       const row = rows.get(String(call.to).toLowerCase());
+      // A row's asset token, on its own chain: the one thing asked of it is its decimals.
+      const token = reg.vaults.find((v) => v.chainId === servedChain && v.asset.address.toLowerCase() === String(call.to).toLowerCase());
+      if (!row && token && String(call.data).slice(0, 10) === SEL.decimals) {
+        const wrong = corruptAsset?.chainId === servedChain && corruptAsset.address.toLowerCase() === token.asset.address.toLowerCase();
+        const key = `${servedChain}:${token.asset.address.toLowerCase()}`;
+        perAddress.set(key, (perAddress.get(key) ?? new Set()).add(SEL.decimals));
+        return { jsonrpc: "2.0", id, result: encUint(wrong ? corruptAsset.decimals : token.asset.decimals) };
+      }
       if (!row) return { jsonrpc: "2.0", id, error: { code: -32000, message: "unknown address" } };
       const sel = String(call.data).slice(0, 10);
       const who = String(call.to).toLowerCase();
@@ -211,6 +219,8 @@ describe("registry-check reconciles against the CHAIN and nothing else", () => {
       const asked = mock.perAddress.get(v.address.toLowerCase()) ?? new Set<string>();
       const want = v.chassis === "enzyme" ? ["getCode", SEL.decimals, SEL.symbol, SEL.name] : ["getCode", SEL.decimals, SEL.symbol, SEL.name, SEL.asset];
       expect([...asked].sort(), `${v.symbol} (${v.address}) was not fully interrogated`).toEqual([...want].sort());
+      expect(mock.perAddress.get(`${v.chainId}:${v.asset.address.toLowerCase()}`), `${v.symbol}: its asset's decimals were not read`).toEqual(new Set([SEL.decimals]));
+      expect(r.out).toContain(`✓ ${v.symbol}: the asset token's decimals() = ${v.asset.decimals}`);
     }
   }, 180_000);
 
@@ -228,6 +238,16 @@ describe("registry-check reconciles against the CHAIN and nothing else", () => {
     const r = await run(mock.url);
     expect(r.status).toBe(1);
     expect(r.out).toMatch(new RegExp(`${target.address}: registry symbol`));
+    expect(r.out).toContain("the chain is right; fix the row");
+  }, 180_000);
+
+  it("an asset whose decimals() disagrees with the row → exit 1, naming every row that takes it", async () => {
+    const target = reg.vaults[reg.vaults.length - 1]!;
+    const mock = await startMock(undefined, undefined, undefined, { chainId: target.chainId, address: target.asset.address, decimals: target.asset.decimals + 12 });
+    mocks.push(mock.close);
+    const r = await run(mock.url);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`✗ ${target.symbol}: asset.decimals ${target.asset.decimals} != the asset token's decimals() ${target.asset.decimals + 12}`);
     expect(r.out).toContain("the chain is right; fix the row");
   }, 180_000);
 
