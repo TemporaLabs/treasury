@@ -106,10 +106,10 @@ export function Invest({ info: first }: { info: InvestInfo }) {
     } catch (e) {
       const text = errText(e);
       if (hash) {
-        setPhase({ text: `Sent, but not recorded here. Look it up before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Sent, but not recorded here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash, index }));
       }
-      if (rejected(e)) return setPhase({ text: "You declined it in your wallet. Nothing was signed or sent. Try again, or cancel.", tone: "bad" });
+      if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not signed or sent. Try again, or cancel.", tone: "bad" });
       if (sending) {
         // The wallet may have broadcast it before failing: never say it was not sent.
         const why = `not confirmed sent: ${text}. Check your wallet's activity on ${info.chainName} before trying again`;

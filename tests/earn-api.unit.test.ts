@@ -235,6 +235,15 @@ describe("earn vaults", () => {
     expect(depositable).not.toContain(ARB_VAULT);
   });
 
+  it.each([["none", []], ["only blanks", [" "]]])("a vault the API lists with %s of its own is still shown as a test vault, there and before a deposit", async (_n, warnings) => {
+    const log: Log = [];
+    const bare = vault(BASE_ID, 8453, BASE_VAULT, { warnings });
+    const over = { products: () => ({ products: [bare] }), product: () => bare, deposit: () => req({ steps: [approveStep(), waitingStep("s2", "s1")] }) };
+    const said = [DISCLOSURES.items[0]];
+    expect((await run(log, mcp(log, over), "earn_vaults", {})).vaults[0].warnings).toEqual(said);
+    expect((await run(log, mcp(log, over), "earn_prepare_deposit", { amount_usdc: "25", terms_sha256: TERMS_SHA })).warnings).toEqual(said);
+  });
+
   it("shows no product id anywhere: not as a field, not as a value", async () => {
     const log: Log = [];
     const raw = await commands(log, mcp(log))["earn_vaults"]!.handler({} as never);
@@ -838,15 +847,30 @@ describe("earn submit", () => {
     const calls: unknown[] = [];
     await expect(
       fails(log, mcp(log, { submit: (i) => (calls.push(i), landed()), products: () => refused("upstream_unavailable", "try later") }), "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX }),
-    ).rejects.toThrow(/The API recorded transaction 0x[0-9a-f]{64} for step s1\..*vault list could not be read/s);
+    ).rejects.toThrow(/The API recorded transaction 0x[0-9a-f]{64} for step s1\..*vault list could not be read.*Do not send that transaction again$/s);
     expect(calls).toHaveLength(1);
   });
 
   it("a refusal names its code and says not to send the transaction again", async () => {
     const log: Log = [];
     await expect(fails(log, mcp(log, { submit: () => refused("transfer_mismatch", "the transaction is not this step") }), "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX })).rejects.toThrow(
-      /transfer_mismatch: the transaction is not this step.*Do not send the transaction again: read the request with `treasury earn request --request_id req_1`/s,
+      /\(transfer_mismatch\)\. Do not send the transaction again: read the request with `treasury earn request --request_id req_1`/s,
     );
+  });
+
+  it.each([
+    ["refused", "did not record"],
+    ["unknown", "did not confirm that it recorded"],
+  ])("a wait the API asks for (%s) is for handing over the same hash, never for sending again", async (outcome, said) => {
+    const log: Log = [];
+    const busy = (o: object) => ({ ok: false, status: 429, error: { code: "rate_limited", message: "Too many requests. Try again shortly.", outcome }, retryAfter: 5, ...o });
+    const message = async (o: object) => ((await fails(log, mcp(log, { submit: () => busy(o) }), "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX }).catch((e: Error) => e)) as Error).message;
+    const start = `The API ${said} transaction ${TX} for step s1 of request req_1`;
+    const end = "Do not send the transaction again: read the request with `treasury earn request --request_id req_1`";
+    const retry = ", and hand this same hash to the API with `treasury earn submit` in 5 s";
+    expect(await message({})).toBe(`${start} (rate_limited). ${end}${retry}`);
+    expect(await message({ traceId: "t1" })).toBe(`${start} (rate_limited, trace t1). ${end}${retry}`);
+    expect(await message({ retryAfter: undefined })).toBe(`${start} (rate_limited). ${end}`);
   });
 
   it("a next step that fails the check is refused, saying the hash was recorded", async () => {

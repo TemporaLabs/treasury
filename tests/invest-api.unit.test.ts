@@ -145,7 +145,7 @@ describe("invest products", () => {
 
   it("reports an API refusal as an error, never as an empty list", async () => {
     const client = asDotted<Client>({ products: async () => ({ ok: false, status: 503, error: { code: "upstream_unavailable", message: "down", outcome: "failed" }, retryAfter: 5 }) });
-    await expect(buildInvestCommands({ client })["invest_products"]!.handler({} as never)).rejects.toThrow(/upstream_unavailable.*Try again in 5 s/);
+    await expect(buildInvestCommands({ client })["invest_products"]!.handler({} as never)).rejects.toThrow(/upstream_unavailable.*Ask the API again in 5 s/);
   });
 });
 
