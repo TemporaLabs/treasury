@@ -422,10 +422,42 @@ describe("a first deposit refused after the enrolment was signed", () => {
       submit: () => request({ smartAccount: account, steps: [enrol("completed"), transfer({ data: transferData(account, RAW_100) })] as never }),
     });
     const e = await run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x);
-    expect((e as Error).message).toMatch(/^refused: .*This command sent no USDT\. You did sign the enrolment just now\. It is meant to open your account.*Treasury cannot read it \(request req_1\)/);
+    expect((e as Error).message).toMatch(/^refused: .*This command sent no USDT \(request req_1\).*You did sign the enrolment just now\. It is meant to open your account.*Treasury cannot read the code you signed\.$/);
     expect((e as Error).message).not.toMatch(/authorized|nothing was signed/i);
     expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_bytes"]);
   }, 60_000);
+
+  const SIGNED = /You did sign the enrolment just now\. .*Treasury cannot read the code you signed\.$/;
+  const stopped = async (submit: () => unknown, answers = signs) => {
+    readAccount = async () => ({ deployed: false });
+    const log: Log = [];
+    const client = api(log, { deposit: () => request({ steps: [enrol(), transfer({ state: "waiting", payload: false })] as never }), submit: submit as never });
+    const e = (await run(client, wallet(log, answers), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x)) as Error;
+    return { message: e.message, asked: log.filter((l) => l.startsWith("wallet:")) };
+  };
+  const taken = (o: Record<string, unknown> = {}) => request({ smartAccount: ACCOUNT, steps: [enrol("completed"), transfer()] as never, ...o } as never);
+
+  it.each([
+    ["a later check is refused", () => request({ smartAccount: ACCOUNT, steps: [{ ...enrol("completed"), purpose: "other" }, transfer()] as never })],
+    ["the request ran out", () => taken({ next: { kind: "expired" } })],
+    ["the API did not take the signature", () => { throw new Error("connection reset"); }],
+  ])("says both for any other stop before the transfer is asked: %s", async (_n, submit) => {
+    const { message, asked } = await stopped(submit);
+    expect(message).toMatch(SIGNED);
+    expect(message.match(/This command sent no USDT/g)).toHaveLength(1);
+    expect(asked).toEqual(["wallet:sign_bytes"]);
+  });
+
+  it("names the enrolment, and claims nothing about the transfer, once the wallet was asked to send it", async () => {
+    const { message, asked } = await stopped(() => taken(), (a) => {
+      if (a.kind === "send") throw new Error("declined in the browser");
+      return signs(a);
+    });
+    expect(message).toMatch(/declined in the browser; request req_1/);
+    expect(message).toMatch(SIGNED);
+    expect(message).not.toContain("sent no USDT");
+    expect(asked).toEqual(["wallet:sign_bytes", "wallet:send"]);
+  });
 });
 
 describe("invest withdraw", () => {

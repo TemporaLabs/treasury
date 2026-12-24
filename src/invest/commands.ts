@@ -24,8 +24,8 @@ import { redactEndpoints } from "../redact.js";
 import { apiClient, apiUrl, asOwner, failure, notConnected } from "./api.js";
 import { BNB_USDT } from "./chain.js";
 import { checkDeposit, depositBody, INVEST_CHAIN_ID, parseUsdt, prepareDeposit } from "./deposit.js";
-import { drive, ownerWallet, summary, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
-import { assertMayReceive, assertMayWithdraw, readAccount } from "./account.js";
+import { drive, ownerWallet, summary, type Did, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
+import { afterEnrolment, assertMayReceive, assertMayWithdraw, readAccount } from "./account.js";
 import { portfolioTerms, termsToDeposit } from "./terms.js";
 import { checkWithdrawal, holdingOf, listsUsdt, portfolioIdOf, prepareWithdrawal, readIdleUsdt, withIdleUsdt } from "./withdraw.js";
 
@@ -194,15 +194,15 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           const r = await call(o, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure("The API did not start the deposit", r);
           // The account a transfer pays is tied to this owner right before the wallet is asked to send to it.
-          let enrolled = false;
           const prepare = async (q: Request, s: Request["steps"][number]) => {
             const p = prepareDeposit(q, s, raw, product);
-            if (p.ask.kind === "send") await assertMayReceive(o, getAddress(q.smartAccount as Address), { requestId: q.requestId, enrolled, read: deps.readAccount });
-            // The transfer is prepared only once the enrolment before it was signed and taken by the API.
-            else enrolled = true;
+            if (p.ask.kind === "send") await assertMayReceive(o, getAddress(q.smartAccount as Address), { requestId: q.requestId, read: deps.readAccount });
             return p;
           };
-          return drive(r.body, o, { check: (q) => checkDeposit(q, raw), prepare }, driveDeps(w, c));
+          const did: Did = { enrolled: false, transferAsked: false };
+          return drive(r.body, o, { check: (q) => checkDeposit(q, raw), prepare, did }, driveDeps(w, c)).catch((e: unknown) => {
+            throw did.enrolled ? afterEnrolment(e, did.transferAsked) : e;
+          });
         },
         settledText,
       );

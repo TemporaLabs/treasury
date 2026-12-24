@@ -43,6 +43,8 @@ describe("portfolioTerms", () => {
     ["a fee above the whole trade", { terms: { swapFeePct: 100.01, platformFeeConfirmed: true } }],
     ["a fee that is no number at all", { terms: { swapFeePct: Number.NaN, platformFeeConfirmed: true } }],
     ["terms text that is not text", { terms: { swapFeePct: 0.3, platformFeeConfirmed: true, text: { en: "Terms" } } }],
+    ["no status", { status: undefined }],
+    ["warnings that are one text, not a list", { warnings: "Beta." }],
     ["a warning that is not text", { warnings: [{ en: "Beta." }] }],
     ["no word on the platform fee", { terms: { swapFeePct: 0.3 } }],
   ])("refuses a deposit when the answer carries %s", (_n, o) => {

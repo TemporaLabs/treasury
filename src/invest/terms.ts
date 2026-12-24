@@ -21,7 +21,7 @@ export function portfolioTerms(p: Portfolio): string[] | undefined {
   const { swapFeePct: fee, platformFeeConfirmed, text } = (p.terms as Partial<Portfolio["terms"]> | undefined) ?? {};
   const warnings = p.warnings ?? [];
   if (!(fee === null || isFee(fee)) || typeof platformFeeConfirmed !== "boolean") return undefined;
-  if (!(text === undefined || typeof text === "string") || !isTexts(warnings)) return undefined;
+  if (typeof p.status !== "string" || !(text === undefined || typeof text === "string") || !isTexts(warnings)) return undefined;
   return [
     fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${pct(fee)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
     platformFeeConfirmed ? "Platform fee: confirmed, but its amount is not listed. A deposit is refused until it is." : "Platform fee: not confirmed yet.",

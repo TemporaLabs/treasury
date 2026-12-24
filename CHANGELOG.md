@@ -29,6 +29,8 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
 - **A portfolio's fee and terms are shown before anything is signed.** `invest deposit` shows them on the signing page
   from the first signature on, and `invest products` lists them as `terms`. A deposit is refused when the terms cannot be
   read, set no trading fee, or confirm a platform fee without its amount.
+- **`invest deposit` stopped after the enrolment was signed now says that it was signed**, and that no USDT was sent when
+  the wallet was never asked for the transfer.
 - **The text shown before a vault deposit now says that a fee can be added or changed without notice.** Until now only
   the documentation said so.
 

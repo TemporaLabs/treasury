@@ -159,6 +159,13 @@ function offered(r: Request, ready: Step[], now: number): Step[] {
   return ready;
 }
 
+/** What the wallet did for a deposit, kept while it runs so that a stop can say it. */
+export interface Did {
+  enrolled: boolean;
+  /** Set before the wallet is asked: a send that ended without a hash may still have gone out. */
+  transferAsked: boolean;
+}
+
 /**
  * Carries a request through. Before every step is put to the wallet, the whole request is checked again (`check`): a
  * request the API changed between two steps is held to the same intent. A step is prepared (`prepare`) only from the
@@ -170,6 +177,7 @@ export async function drive(
   o: {
     check: (r: Request) => { ok: true } | { ok: false; step: number | null; reason: string };
     prepare: (r: Request, s: Step) => Prepared | Promise<Prepared>;
+    did?: Did;
   },
   deps: DriveDeps,
 ): Promise<Driven> {
@@ -207,11 +215,13 @@ export async function drive(
       const given: { step: Step; kind: WalletAsk["kind"]; value: string }[] = [];
       for (const step of group) {
         const { view, ask } = await o.prepare(request, step);
+        if (o.did && ask.kind === "send") o.did.transferAsked = true;
         const answer = await deps.wallet.ask(view, ask).catch((e: unknown) => {
           const why = e instanceof Error ? e.message : String(e);
           // A send that ended without a hash may still have gone out: the request is named, so it can be read before anything is retried.
           throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: read it with \`treasury invest request\` before trying again` : why);
         });
+        if (o.did && ask.kind === "sign_bytes") o.did.enrolled = true;
         answered.add(keyOf(step));
         const value = answer.kind === "answered" ? answer.value : answer.hash;
         acted.push({ stepId: step.stepId, kind: ask.kind, value });
@@ -231,7 +241,7 @@ export async function drive(
                 `Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`,
             );
           }
-          const again = r.error.code === "request_expired" ? " The request expired before it was signed: run the command again." : "";
+          const again = r.error.code === "request_expired" ? " The request expired before the API took the signature: run the command again." : "";
           throw new Error(`${failure(`The API did not take step ${step.stepId} of request ${request.requestId}`, r).message}${again}`);
         }
         request = r.body;

@@ -150,8 +150,8 @@ export function Invest({ info: first }: { info: InvestInfo }) {
             Before you sign
           </h2>
           <ul className="oat-terms">
-            {shown.terms.map((t) => (
-              <li key={t}>{t}</li>
+            {shown.terms.map((t, i) => (
+              <li key={i}>{t}</li>
             ))}
           </ul>
         </section>

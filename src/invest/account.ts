@@ -76,9 +76,18 @@ export async function readAccount(account: Address): Promise<OnChain> {
 
 /** What a refusal can truthfully say has happened. A withdrawal is checked before anything of it is signed. */
 const NOTHING_DONE = "Nothing was sent or authorized";
-/** A deposit's check comes after the enrolment, which the owner may just have signed. */
-const noTransfer = (enrolled: boolean) =>
-  enrolled ? "This command sent no USDT. You did sign the enrolment just now. It is meant to open your account with the portfolio provider; Treasury cannot read it" : "This command sent no USDT";
+/** A deposit's check comes after the enrolment, which the owner may just have signed: `afterEnrolment` adds that. */
+const NO_TRANSFER = "This command sent no USDT";
+
+/**
+ * Any stop of a deposit after its enrolment was signed says that it was, and, while the wallet was never asked for the
+ * transfer, that no USDT was sent. Once it was asked, only the stop itself can say what became of the transfer.
+ */
+export function afterEnrolment(e: unknown, transferAsked: boolean): Error {
+  const why = (e instanceof Error ? e.message : String(e)).replace(/\.?$/, ".");
+  const sent = transferAsked || why.includes(NO_TRANSFER) ? "" : ` ${NO_TRANSFER}.`;
+  return new Error(`${why}${sent} You did sign the enrolment just now. It is meant to open your account with the portfolio provider; Treasury cannot read the code you signed.`);
+}
 
 async function onChain(account: Address, read: typeof readAccount, done: string): Promise<OnChain> {
   try {
@@ -100,8 +109,8 @@ function assertOwnedNow(owner: Address, account: Address, c: OnChain, done: stri
  * Before a deposit's transfer: the account must be one made for this owner and, if it is on chain, still theirs. Both are
  * needed: the owner read alone would be the word of whatever contract sits at the address.
  */
-export async function assertMayReceive(owner: Address, account: Address, o: { requestId: string; enrolled: boolean; read?: typeof readAccount | undefined }): Promise<void> {
-  const done = `${noTransfer(o.enrolled)} (request ${o.requestId})`;
+export async function assertMayReceive(owner: Address, account: Address, o: { requestId: string; read?: typeof readAccount | undefined }): Promise<void> {
+  const done = `${NO_TRANSFER} (request ${o.requestId})`;
   if ((await accountNumber(owner, account)) === undefined) {
     throw new Error(
       `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${done}. Nothing is wrong with your wallet. ` +

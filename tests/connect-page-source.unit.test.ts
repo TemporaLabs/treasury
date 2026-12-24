@@ -94,7 +94,7 @@ describe("the connect page's source", () => {
 
   it("the invest view shows a step's terms, every line, above the button that asks the wallet", () => {
     expect(invest).toMatch(/\{shown\?\.terms && !phase\.done && \(/);
-    const terms = invest.search(/shown\.terms\.map\(\(t\) => \(\s*<li key=\{t\}>\{t\}<\/li>\s*\)\)/);
+    const terms = invest.search(/shown\.terms\.map\(\(t, i\) => \(\s*<li key=\{i\}>\{t\}<\/li>\s*\)\)/);
     expect(terms).toBeGreaterThan(0);
     expect(terms).toBeLessThan(invest.indexOf('"Sign in wallet"'));
   });
