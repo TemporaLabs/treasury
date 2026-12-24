@@ -6,9 +6,7 @@
 # GitHub counts a skipped check as passing, so the heavy jobs cannot be the required checks
 # themselves. This gate is: on a draft it passes at once; everywhere else it fails unless the quick
 # checks and every heavy job ran and concluded `success`. `skipped` is a failure here, and so is a
-# required job missing from NEEDS, so neither removing a job from the list nor
-# switching it off with an `if:` gets past it. The gate's own job definition lives in ci.yml, which
-# a pull request can change, so a change there is for its reviewers to read.
+# required job missing from NEEDS.
 #
 # An event can say "draft" about a pull request that has since been marked ready: a push moments
 # before "ready for review" can leave only runs from the draft state. So a draft passes only when the
