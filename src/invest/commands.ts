@@ -194,7 +194,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           let enrolled = false;
           const prepare = async (q: Request, s: Request["steps"][number]) => {
             const p = prepareDeposit(q, s, raw, product);
-            if (p.ask.kind === "send") await assertMayReceive(o, getAddress(q.smartAccount as Address), { enrolled, read: deps.readAccount });
+            if (p.ask.kind === "send") await assertMayReceive(o, getAddress(q.smartAccount as Address), { requestId: q.requestId, enrolled, read: deps.readAccount });
             // The transfer is prepared only once the enrolment before it was signed and taken by the API.
             else enrolled = true;
             return p;

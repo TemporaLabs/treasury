@@ -100,12 +100,12 @@ function assertOwnedNow(owner: Address, account: Address, c: OnChain, done: stri
  * Before a deposit's transfer: the account must be one made for this owner and, if it is on chain, still theirs. Both are
  * needed: the owner read alone would be the word of whatever contract sits at the address.
  */
-export async function assertMayReceive(owner: Address, account: Address, o: { enrolled: boolean; read?: typeof readAccount | undefined }): Promise<void> {
-  const done = noTransfer(o.enrolled);
+export async function assertMayReceive(owner: Address, account: Address, o: { requestId: string; enrolled: boolean; read?: typeof readAccount | undefined }): Promise<void> {
+  const done = `${noTransfer(o.enrolled)} (request ${o.requestId})`;
   if ((await accountNumber(owner, account)) === undefined) {
     throw new Error(
       `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${done}. Nothing is wrong with your wallet. ` +
-        "If this account already holds your money, you can still withdraw it with `treasury invest withdraw`",
+        "If this account already holds your money, you may be able to withdraw it with `treasury invest withdraw`",
     );
   }
   assertOwnedNow(owner, account, await onChain(account, o.read ?? readAccount, done), done);

@@ -69407,10 +69407,10 @@ function assertOwnedNow(owner, account, c, done) {
   }
 }
 async function assertMayReceive(owner, account, o2) {
-  const done = noTransfer(o2.enrolled);
+  const done = `${noTransfer(o2.enrolled)} (request ${o2.requestId})`;
   if (await accountNumber(owner, account) === void 0) {
     throw new Error(
-      `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${done}. Nothing is wrong with your wallet. If this account already holds your money, you can still withdraw it with \`treasury invest withdraw\``
+      `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${done}. Nothing is wrong with your wallet. If this account already holds your money, you may be able to withdraw it with \`treasury invest withdraw\``
     );
   }
   assertOwnedNow(owner, account, await onChain(account, o2.read ?? readAccount, done), done);
@@ -69648,7 +69648,7 @@ function buildInvestCommands(deps = {}) {
           let enrolled = false;
           const prepare = async (q, s2) => {
             const p = prepareDeposit(q, s2, raw, product);
-            if (p.ask.kind === "send") await assertMayReceive(o2, getAddress(q.smartAccount), { enrolled, read: deps.readAccount });
+            if (p.ask.kind === "send") await assertMayReceive(o2, getAddress(q.smartAccount), { requestId: q.requestId, enrolled, read: deps.readAccount });
             else enrolled = true;
             return p;
           };

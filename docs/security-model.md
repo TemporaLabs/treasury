@@ -250,8 +250,8 @@ trusted. What protects this path:
   from its owner's address and a number, so Treasury derives your accounts' addresses itself and sends a deposit only to
   one of them. When the account is already on chain, Treasury also reads its current owner there, and it must be the
   connected wallet. A withdrawal starts only from an account whose owner on chain is the connected wallet, or, before it
-  is on chain, from one derived for it. If the chain cannot be read, or no address matches, no transfer is sent and no withdrawal is
-  authorized.
+  is on chain, from one derived for it. If the chain cannot be read, or no address matches,
+  no transfer is sent and no withdrawal is authorized.
 - **One balance is read from the chain, and cross-checked.** A funded account that has not yet rebalanced holds only
   idle USDT, which the API lists as a rounded `idleUsd` figure with no raw balance. For such an account, and only
   for `invest withdraw`, Treasury reads the account's exact USDT balance from BNB Chain's public RPC (one `balanceOf`
