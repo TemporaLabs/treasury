@@ -46061,7 +46061,7 @@ function formatAmount(raw, decimals) {
 }
 
 // package.json
-var package_default = { version: "0.2.1" };
+var package_default = { version: "0.2.2" };
 
 // src/version.ts
 var PACKAGE_VERSION = package_default.version;
