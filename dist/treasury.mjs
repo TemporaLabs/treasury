@@ -69429,15 +69429,21 @@ async function assertMayWithdraw(owner, account, read = readAccount) {
 
 // src/invest/terms.ts
 function portfolioTerms(p) {
-  const { swapFeePct: fee, platformFeeConfirmed, text: text3 } = p.terms;
+  const { swapFeePct: fee, platformFeeConfirmed, text: text3 } = p.terms ?? {};
+  if (!(fee === null || typeof fee === "number" && Number.isFinite(fee)) || typeof platformFeeConfirmed !== "boolean") return void 0;
   return [
-    typeof fee === "number" && Number.isFinite(fee) ? `Trading fee: ${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+    fee !== null ? `Trading fee: ${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
     ...platformFeeConfirmed ? [] : ["Platform fee: not confirmed yet."],
     ...text3 ? [text3] : [],
     ...p.status === "live" ? [] : [`This portfolio's status is ${p.status}, not live.`],
     ...p.warnings ?? [],
     ...PORTFOLIO_DISCLOSURES
   ];
+}
+function termsToDeposit(p) {
+  const terms = portfolioTerms(p);
+  if (!terms) throw new Error(`refused: the fee and terms of ${p.id} could not be read from the Tempora API, so nothing is offered to sign. Nothing was signed or sent; try again later`);
+  return terms;
 }
 
 // src/invest/withdraw.ts
@@ -69620,7 +69626,7 @@ function buildInvestCommands(deps = {}) {
           minimum: p.minimum,
           amountForms: p.amountForms,
           steps: p.steps,
-          terms: portfolioTerms(p)
+          terms: portfolioTerms(p) ?? ["The fee and terms could not be read; a deposit is refused until they can."]
         }))
       });
     })
@@ -69660,7 +69666,7 @@ function buildInvestCommands(deps = {}) {
       const out = await withWallet(
         `Invest: deposit into ${product}`,
         async (o2, w, c) => {
-          w.showTerms(portfolioTerms(await portfolio(c, product)));
+          w.showTerms(termsToDeposit(await portfolio(c, product)));
           const r = await call3(o2, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure3("The API did not start the deposit", r);
           const prepare = async (q, s2) => {

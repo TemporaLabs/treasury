@@ -60,7 +60,7 @@ function api(log: Log, handlers: Partial<Record<string, (input: any) => unknown>
   return asDotted<Client>(new Proxy({}, {
     get: (_t, name: string) => async (input: any) => {
       log.push(`api:${name}${input?.path?.stepId ? `:${input.path.stepId}` : ""}`);
-      if (name === "products") return ok({ products: [product, { ...product, id: "a-vault", kind: "vault" }] });
+      if (name === "products" && !handlers[name]) return ok({ products: [product, { ...product, id: "a-vault", kind: "vault" }] });
       const h = handlers[name];
       if (!h) throw new Error(`unexpected call ${name}`);
       const v = h(input) as any;
@@ -349,6 +349,13 @@ describe("a deposit's fee and terms", () => {
     expect(terms).toBeGreaterThanOrEqual(0);
     expect(terms).toBeLessThan(log.indexOf("api:deposit"));
     expect(terms).toBeLessThan(log.findIndex((l) => l.startsWith("wallet:")));
+  });
+
+  it("stop the deposit when they cannot be read: no request is made and the wallet is asked nothing", async () => {
+    const log: Log = [];
+    const client = api(log, { products: () => ({ products: [{ ...product, terms: undefined }] }) });
+    await expect(run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" })).rejects.toThrow(/could not be read/);
+    expect(log).toEqual(["api:products"]);
   });
 
   it("stay on every step the page shows, the sign-in included, and on none before they are given", async () => {

@@ -94,7 +94,8 @@ third party. Review every transaction your signer is asked to sign.
   blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and
   how it protects that key. Your wallet stays the owner.
 - **The fee is the portfolio's own.** `invest products` lists it with the portfolio's other terms, and the signing page
-  shows both before your first signature. A figure the Tempora API does not give is shown as not set or not confirmed.
+  shows both before your first signature. A figure the Tempora API has not set or confirmed is shown as such;
+  when the terms cannot be read at all, the deposit is refused.
 - **The enrolment signature cannot be read.** It is a 32-byte code from the provider. Sign it only for a deposit
   you started just now, in your own terminal.
 - **A transfer sent once is never sent again by Treasury.** If a command stops after a transfer was sent, read the

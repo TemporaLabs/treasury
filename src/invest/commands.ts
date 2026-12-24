@@ -26,7 +26,7 @@ import { BNB_USDT } from "./chain.js";
 import { checkDeposit, depositBody, INVEST_CHAIN_ID, parseUsdt, prepareDeposit } from "./deposit.js";
 import { drive, ownerWallet, summary, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
 import { assertMayReceive, assertMayWithdraw, readAccount } from "./account.js";
-import { portfolioTerms } from "./terms.js";
+import { portfolioTerms, termsToDeposit } from "./terms.js";
 import { checkWithdrawal, holdingOf, listsUsdt, portfolioIdOf, prepareWithdrawal, readIdleUsdt, withIdleUsdt } from "./withdraw.js";
 
 /** One JSON document, the way every treasury command answers. */
@@ -144,7 +144,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           minimum: p.minimum,
           amountForms: p.amountForms,
           steps: p.steps,
-          terms: portfolioTerms(p),
+          terms: portfolioTerms(p) ?? ["The fee and terms could not be read; a deposit is refused until they can."],
         })),
       });
     }),
@@ -190,7 +190,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
         `Invest: deposit into ${product}`,
         async (o, w, c) => {
           // On the page from the first signature on, the sign-in included.
-          w.showTerms(portfolioTerms(await portfolio(c, product)));
+          w.showTerms(termsToDeposit(await portfolio(c, product)));
           const r = await call(o, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure("The API did not start the deposit", r);
           // The account a transfer pays is tied to this owner right before the wallet is asked to send to it.
