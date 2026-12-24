@@ -23,7 +23,10 @@ const SHORT: Record<string, string> = {
 export function asDotted<T>(flat: object, path: string[] = []): T {
   const call = (...args: unknown[]) => {
     const full = path.join(".");
-    const fn = (flat as Record<string, unknown>)[SHORT[full] ?? full];
+    // Only the client's own dotted names: an old one-word name (`m.deposit`) must fail here, as it would for real.
+    const short = SHORT[full];
+    if (short === undefined) throw new Error(`the client has no ${full}`);
+    const fn = (flat as Record<string, unknown>)[short];
     if (typeof fn !== "function") throw new Error(`the stand-in has no ${full}`);
     return (fn as (...a: unknown[]) => unknown)(...args);
   };

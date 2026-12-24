@@ -5,8 +5,8 @@
  * `checkSteps` to what the operator acknowledged (the vault the API lists, the connected owner, the exact amount) when
  * it starts and again every time it is read, and the page is handed only a step that passed: its `to`, `data` and
  * `value`, which it sends unchanged on the step's chain. The page posts the hash it got from the wallet; this process
- * hands that hash to the API (`submit`), and reads the request again (`status`) until the step has landed and the next
- * one is `ready`, or the request has settled. The API reads the chain itself at that hash and says how the step landed.
+ * hands that hash to the API (`requests.steps.submit`), and reads the request again (`requests.get`) until the step has
+ * landed and the next one is `ready`, or the request has settled. The API reads the chain itself at that hash and says how the step landed.
  *
  * The guards are `invest`'s (`../invest/flow.ts`), for a flow the page drives rather than the command:
  *   - a step re-issued after it was sent is never put to the wallet again: the leg stops and names the hash;
