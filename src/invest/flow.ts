@@ -240,7 +240,12 @@ export async function drive(
     if (deps.now() >= watchUntil) return { request, settled: false, acted };
     await deps.sleep(deps.pollMs);
     const r = await call((cl, token) => cl.requests.get({ path: { requestId: request.requestId } }, { ownerToken: token }));
-    if (!r.ok) throw failure(`Request ${request.requestId} could not be read`, r);
+    if (!r.ok) {
+      const why = failure(`Request ${request.requestId} could not be read`, r);
+      const sent = acted.find((a) => a.kind === "send");
+      if (!sent) throw why;
+      throw new Error(`${why.message} The transfer was sent from your wallet (transaction ${sent.value}): do not send it again. Read request ${request.requestId} with \`treasury invest request\`.`);
+    }
     request = r.body;
   }
 }

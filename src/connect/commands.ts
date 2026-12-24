@@ -600,7 +600,8 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       {
         ...o,
         requestId: core.requestId,
-        ...(o.reason ? { reason: `${o.reason}; request ${core.requestId}: read it with ${read} before trying again` } : {}),
+        // With a transaction on record there is nothing to try again: only the request to read.
+        ...(o.reason ? { reason: `${o.reason}; request ${core.requestId}: read it with ${read}${core.done.length === 0 ? " before trying again" : ""}` } : {}),
         ...(o.status === "completed" ? {} : { next_step: `${String(o["next_step"])} Read the request with ${read}: the API says how each step landed.` }),
       },
       null,

@@ -283,6 +283,14 @@ describe("the page's Content-Security-Policy", () => {
   });
 });
 
+describe("once the wallet has returned a hash", () => {
+  it("every page says not to send it again", () => {
+    const said = [...code.matchAll(/`[^`]*[Ss]ent, but not (?:confirmed|recorded) here[^`]*`/g)].map((m) => m[0]);
+    expect(said).toHaveLength(4);
+    for (const t of said) expect(t).toContain("Do not send it again: look it up first.");
+  });
+});
+
 describe("the built connect page", () => {
   const built = readFileSync(join(import.meta.dirname, "..", "dist", "connect-page.js"), "utf8");
 

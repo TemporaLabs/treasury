@@ -270,7 +270,7 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
     if (hash) {
       // The wallet returned a hash: the transaction is out, whatever failed after.
       await reject(`sent, but the page could not finish checking it: ${text}`, { hash, index });
-      throw Object.assign(new Error(`Step ${leg.leg} was sent but not confirmed here. Look it up before doing anything else.`), { ended: true });
+      throw Object.assign(new Error(`Step ${leg.leg} was sent, but not confirmed here. Do not send it again: look it up first.`), { ended: true });
     }
     if (rejected(e)) {
       setLocal({ leg: leg.leg, phase: "declined" });

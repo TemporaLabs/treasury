@@ -106,7 +106,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
     } catch (e) {
       const text = errText(e);
       if (hash) {
-        setPhase({ text: `Sent, but not recorded here. Look it up before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Sent, but not recorded here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash, index }));
       }
       if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not signed or sent. Try again, or cancel.", tone: "bad" });

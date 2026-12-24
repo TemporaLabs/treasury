@@ -53164,9 +53164,10 @@ var tokenKeyFor = (owner) => ({ host: apiHost(), clientId: CHALLENGE_CLIENT, own
 var MAY_HAVE_GONE_THROUGH2 = / It may have gone through: check before you send it again\.$/;
 var apiSays = (e4) => `${e4.code}: ${e4.message.replace(MAY_HAVE_GONE_THROUGH2, " The API may still have received this call.")}`;
 var notRecorded = (r) => r.error.outcome === "unknown" ? "did not confirm that it recorded" : "did not record";
-function failure3(what, r) {
+function failure3(what, r, again = "Ask the API again") {
   const e4 = r.error;
-  const retry = r.retryAfter !== void 0 ? ` Try again in ${r.retryAfter} s.` : "";
+  const stop = /[.!?]$/.test(e4.message) ? "" : ".";
+  const retry = r.retryAfter !== void 0 ? `${stop} ${again} in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
   return new Error(`${what}: ${apiSays(e4)}${retry}${trace}`);
 }
@@ -53698,7 +53699,12 @@ async function drive(first, owner, o2, deps) {
     if (deps.now() >= watchUntil) return { request, settled: false, acted };
     await deps.sleep(deps.pollMs);
     const r = await call3((cl, token) => cl.requests.get({ path: { requestId: request.requestId } }, { ownerToken: token }));
-    if (!r.ok) throw failure3(`Request ${request.requestId} could not be read`, r);
+    if (!r.ok) {
+      const why = failure3(`Request ${request.requestId} could not be read`, r);
+      const sent = acted.find((a) => a.kind === "send");
+      if (!sent) throw why;
+      throw new Error(`${why.message} The transfer was sent from your wallet (transaction ${sent.value}): do not send it again. Read request ${request.requestId} with \`treasury invest request\`.`);
+    }
     request = r.body;
   }
 }
@@ -67519,7 +67525,7 @@ function buildCommands(deps = {}) {
           const r = await call3((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure3(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message.replace(/\.$/, "")}. Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``
+              `${failure3(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r, "Hand the same hash to the API again").message.replace(/\.$/, "")}. Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``
             );
           }
           try {
@@ -68768,7 +68774,8 @@ function buildConnectCommands(deps = {}) {
       {
         ...o2,
         requestId: core.requestId,
-        ...o2.reason ? { reason: `${o2.reason}; request ${core.requestId}: read it with ${read} before trying again` } : {},
+        // With a transaction on record there is nothing to try again: only the request to read.
+        ...o2.reason ? { reason: `${o2.reason}; request ${core.requestId}: read it with ${read}${core.done.length === 0 ? " before trying again" : ""}` } : {},
         ...o2.status === "completed" ? {} : { next_step: `${String(o2["next_step"])} Read the request with ${read}: the API says how each step landed.` }
       },
       null,

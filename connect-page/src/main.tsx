@@ -370,7 +370,7 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       const text = errText(e);
       // Once the wallet has returned a hash the transaction is out, whatever failed afterwards.
       if (hash) {
-        setPhase({ text: `Sent, but not confirmed here. Look it up before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Sent, but not confirmed here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash, index: next }));
       }
       // A "no" in the wallet sends nothing: the page stays open to confirm again or cancel.
@@ -693,7 +693,7 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
     } catch (e) {
       const text = errText(e);
       if (signature) {
-        setPhase({ text: `Sent, but not confirmed here. Look it up before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Sent, but not confirmed here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash: signature, index: 0 }));
       }
       if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not sent. Confirm again, or cancel.", tone: "bad" });

@@ -748,7 +748,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           const r = await call((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message.replace(/\.$/, "")}. ` +
+              `${failure(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r, "Hand the same hash to the API again").message.replace(/\.$/, "")}. ` +
                 `Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``,
             );
           }

@@ -18,7 +18,8 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   and a plan's withdraw leg still work, with every check unchanged, and say so. Deposits stay refused.
 - **When the API gives no answer about a sent transaction, the message no longer reads as leave to send it again.** It says
   that the API may still have received the call, that the transaction is not confirmed as recorded, and not to send the
-  transaction again.
+  transaction again. A wait the API asks for names what to repeat: the call to the API, never the transaction. The signing
+  pages say the same once your wallet has sent.
 - **Declining a step in the wallet says that this step was not sent**, not that nothing was: an earlier step may have been.
 - **A vault the API lists without a warning of its own is shown as a test vault** in `earn vaults` and before a deposit, as
   `connect` already did.

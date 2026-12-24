@@ -383,6 +383,18 @@ describe("a transfer the API gave no answer about", () => {
     expect(e.message).toMatch(/was sent from your wallet .*, but the API did not confirm that it recorded it: network_error: .* got no answer\. The API may still have received this call\. Do not send it again\. Check the transaction on BNB Chain/);
     expect(e.message).not.toContain("before you send it again");
   });
+
+  it("sent and recorded, then a request that cannot be read: names the transaction and says not to send it again", async () => {
+    readAccount = async () => ({ deployed: false });
+    const client = api([], {
+      deposit: () => request({ smartAccount: ACCOUNT, steps: [transfer()] as never }),
+      submit: () => request({ smartAccount: ACCOUNT, state: "processing", steps: [transfer({ state: "submitted", payload: false })] as never }),
+      status: () => ({ ok: false, status: 503, error: { code: "upstream_unavailable", message: "down", outcome: "failed" }, retryAfter: 5 }),
+    });
+    const e = (await run(client, wallet([], signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x)) as Error;
+    expect(e.message).toContain(`could not be read: upstream_unavailable: down. Ask the API again in 5 s. The transfer was sent from your wallet (transaction ${HASH}): do not send it again.`);
+    expect(e.message).not.toMatch(/try again/i);
+  });
 });
 
 describe("a first deposit refused after the enrolment was signed", () => {

@@ -857,6 +857,19 @@ describe("earn submit", () => {
     );
   });
 
+  it.each([
+    ["refused", "did not record"],
+    ["unknown", "did not confirm that it recorded"],
+  ])("a wait the API asks for (%s) is for handing over the same hash, never for sending again", async (outcome, said) => {
+    const log: Log = [];
+    const busy = (o: object) => ({ ok: false, status: 429, error: { code: "rate_limited", message: "Too many requests.", outcome }, retryAfter: 5, ...o });
+    const message = async (o: object) => ((await fails(log, mcp(log, { submit: () => busy(o) }), "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX }).catch((e: Error) => e)) as Error).message;
+    const start = `The API ${said} transaction ${TX} for step s1 of request req_1: rate_limited: Too many requests. Hand the same hash to the API again in 5 s`;
+    const end = ". Do not send the transaction again: read the request with `treasury earn request --request_id req_1`";
+    expect(await message({})).toBe(start + end);
+    expect(await message({ traceId: "t1" })).toBe(`${start}. (trace t1)${end}`);
+  });
+
   it("a next step that fails the check is refused, saying the hash was recorded", async () => {
     const log: Log = [];
     const bad = req({ steps: [{ ...approveStep(), state: "landed" }, depositStep(STRANGER)] });

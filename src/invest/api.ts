@@ -43,10 +43,15 @@ export const apiSays = (e: { code: string; message: string }): string => `${e.co
 /** What is known of a hash handed to the API and not taken: with no answer, the API may have recorded it. */
 export const notRecorded = (r: Extract<Result<unknown>, { ok: false }>): string => (r.error.outcome === "unknown" ? "did not confirm that it recorded" : "did not record");
 
-/** Why a call to the API did not answer as asked, as one line for the operator. Never contains a token. */
-export function failure(what: string, r: Extract<Result<unknown>, { ok: false }>): Error {
+/**
+ * Why a call to the API did not answer as asked, as one line for the operator. Never contains a token. `again` says what
+ * can be repeated after the API's wait: always a call to the API, never a bare "try again", which after a send could be
+ * read as the transaction.
+ */
+export function failure(what: string, r: Extract<Result<unknown>, { ok: false }>, again = "Ask the API again"): Error {
   const e = r.error;
-  const retry = r.retryAfter !== undefined ? ` Try again in ${r.retryAfter} s.` : "";
+  const stop = /[.!?]$/.test(e.message) ? "" : ".";
+  const retry = r.retryAfter !== undefined ? `${stop} ${again} in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
   return new Error(`${what}: ${apiSays(e)}${retry}${trace}`);
 }

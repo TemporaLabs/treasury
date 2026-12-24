@@ -266,7 +266,9 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     const reply = await p.post({ index: 0, hash: H(1) });
     expect(String(reply["reason"])).toMatch(/but the API did not confirm that it recorded it: network_error: The requests\.steps\.submit call got no answer\. The API may still have received this call\. Do not send it again: check it on /);
     expect(String(reply["reason"])).not.toContain("before you send it again");
-    expect((await run)["status"]).toBe("stopped");
+    const out = await run;
+    expect(out["status"]).toBe("stopped");
+    expect(String(out["reason"])).not.toMatch(/trying again|try again/);
   });
 
   it("a wallet error after the send was asked for reads 'not confirmed sent', and names the request", async () => {
