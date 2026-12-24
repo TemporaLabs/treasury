@@ -19,9 +19,9 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
 - **`viem` 2.58.15**, which brings `ws` 8.23.1. The `ws` 8.21.0 that v0.2.0 installs with npm is affected by
   [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr). The bundled CLI and the plugin do not
   include `ws`.
-- The connect page is built with **`zod` 4.6.7** (was 3.25.76), past
-  [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5), and its Privy version no longer brings the
-  older `x402` package.
+- The connect page's lockfile moves `zod` to 4.6.7, past
+  [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). No `zod` code is in the built page, in this
+  release or the last one. The new Privy version also no longer brings the older `x402` package.
 - Development only: `vite` 8.4.5, `axios` 1.23.0, `es-toolkit` 1.53.1 and `semver` 7.8.6 in the lockfiles; `hono` is no
   longer installed.
 
@@ -32,8 +32,9 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   not use, and the client's checks before signing are unchanged. When a call to the API gets no answer, the client's
   message now says if the connection was refused or its timeout ran out, and, for a call that may have reached the API,
   to check before sending it again.
-- **The connect page builds with Privy 3.53.0** (was 3.51.4), and with `@solana-program/system` 0.10.0 and
+- **The connect page builds with Privy 3.54.0** (was 3.51.4), and with `@solana-program/system` 0.10.0 and
   `@solana-program/token` 0.9.0 declared, the versions it already used.
+- **TypeScript 7.1.2** builds the library, the scripts and the connect page (was 7.0.2).
 - A read that an RPC keeps rate-limiting stops waiting just before its 10-second deadline, so it is still reported as
   rate-limited and not as a timeout with the new `viem`.
 - The holdings lookup that `invest withdraw` uses is shared between the command and the balance check; behaviour is

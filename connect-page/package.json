@@ -9,9 +9,9 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource-variable/inter": "5.3.2",
     "@fontsource/ibm-plex-mono": "5.3.2",
-    "@privy-io/react-auth": "3.53.0",
+    "@privy-io/react-auth": "3.54.0",
     "@solana-program/memo": "0.10.0",
     "@solana-program/system": "0.10.0",
     "@solana-program/token": "0.9.0",
@@ -21,7 +21,7 @@
     "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "viem": "2.58.15"
   },
   "overrides": {
@@ -32,8 +32,8 @@
       "zod": "4.6.7"
     },
     "@solana/kit": {
-      "typescript": "7.0.2"
+      "typescript": "7.1.2"
     }
   },
-  "//": "@solana-program/system and @solana-program/token are optional peers the wallet library's Solana code imports, so the page's build needs them installed. date-fns is pinned only to satisfy @base-ui/react's optional peer; without it npm hoists the v2 copy another package needs and `npm ci` then rejects its own lockfile. The page does not import it. The overrides lift ws (8.x), es-toolkit, semver and @reown/appkit-wallet's zod past their advisories. The page itself uses the same zod, 4.6.7. The @solana/kit override lets the copy the wallet library brings in (5.x, whose optional peer range is typescript ^5) accept the TypeScript the page is checked with; that peer is used only for types."
+  "//": "@solana-program/system and @solana-program/token are optional peers the wallet library's Solana code imports, so the page's build needs them installed. date-fns is pinned only to satisfy @base-ui/react's optional peer; without it npm hoists the v2 copy another package needs and `npm ci` then rejects its own lockfile. The page does not import it. The overrides lift ws (8.x), es-toolkit, semver and @reown/appkit-wallet's zod past their advisories. No zod code is in the built page. The @solana/kit override lets the copy the wallet library brings in (5.x, whose optional peer range is typescript ^5) accept the TypeScript the page is checked with; that peer is used only for types."
 }
