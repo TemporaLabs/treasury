@@ -14,6 +14,9 @@ API prepares for a Smart Growth portfolio, each checked before the wallet sees i
 ([below](#smart-growth-portfolios-treasury-invest)). Nothing in the package signs or holds a key, and
 a command that did would be a design change the project refuses.
 
+`TREASURY_PROPOSE_ONLY=1` leaves only the READ and PREPARE commands: the others are refused, and no page is opened
+([configuration](configuration.md#propose-only)).
+
 ```
    agent ──▶ Treasury ──▶ { requires_signature: true, status: "unsigned", steps: [...] }
                           (on Solana, one transaction: {...} in place of steps)

@@ -454,6 +454,8 @@ you do it, and here is why the key stays with you."
 
 ## What this skill will not do
 
+- **Get around `TREASURY_PROPOSE_ONLY`.** An answer with `"refused": "propose_only"`, or one saying no page was opened
+  because of it, is the operator's own setting: say so, prepare and explain, and never unset it or ask them to connect.
 - **Hold a key, sign, or send.** If the operator asks you to "just do it", answer with the hand-off above: `connect`
   when there is a browser here; otherwise the steps are prepared, what each one does, and the terminal commands to
   send them. The two that bite: send only a `ready` step, one at a time, in order, from the connected wallet, and

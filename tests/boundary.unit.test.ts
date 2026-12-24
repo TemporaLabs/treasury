@@ -104,6 +104,8 @@ const ENV_READS_ALLOWED = [
   "SOLANA_RPC_URL",
   // `treasury invest` (src/invest/api.ts): the Tempora API it calls, when not the pinned one.
   "TREASURY_API_URL",
+  // The propose-only setting (src/propose-only.ts).
+  "TREASURY_PROPOSE_ONLY",
   // `treasury connect` (src/connect/): its own optional settings, and the four a browser launcher
   // needs to tell whether there is a browser to open at all.
   "DISPLAY",
@@ -157,6 +159,7 @@ const BUILTINS_ALLOWED_PER_FILE: Record<string, string[]> = {
   "tests/invest-page.unit.test.ts": ["os", "net"], //       a temporary session directory; a free local port per test
   "tests/invest-flow.unit.test.ts": ["os"], //               a temporary session directory per test
   "tests/earn-api.unit.test.ts": ["os"], //                  a temporary session directory per test
+  "tests/propose-only.unit.test.ts": ["os"], //              a temporary session directory per test
   "tests/setup/offline.ts": ["os"], //                       an empty connect directory for every test
   "tests/fork-solana.test.ts": ["child_process", "os"], //  spawns surfpool in a temporary directory; the key is generated per run
   "tests/registry-check.chain.test.ts": ["child_process"], // runs scripts/registry-check.ts against a mock chain
@@ -307,6 +310,7 @@ const resolveTs = (from: string, spec: string): string | null => {
  */
 const JSON_IMPORTS_ALLOWED: Record<string, string[]> = {
   "src/registry.ts": ["../registry/vaults.json"],
+  "src/propose-only.ts": ["../registry/propose-only.json"],
   "src/version.ts": ["../package.json"],
 };
 
@@ -471,6 +475,7 @@ describe("B. the environment surface, statically and at runtime", () => {
       "TREASURY_CONNECT_HOME",
       "TREASURY_CONNECT_NO_OPEN",
       "TREASURY_CONNECT_PORT",
+      "TREASURY_PROPOSE_ONLY",
       "TREASURY_RPC_ARBITRUM",
       "TREASURY_RPC_BASE",
       "TREASURY_RPC_ETHEREUM",
