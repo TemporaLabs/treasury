@@ -13,7 +13,8 @@ import { registrySchema, vaultEntrySchema } from "../src/registry-schema.js";
 import { loadRegistry, depositableVaults, getVault, listVaults, defaultVault, resolveVault, offeredChains, defaultChainId } from "../src/registry.js";
 import { EARN } from "../src/config/earn.js";
 import { CHAIN_INFO, chainIdForKey, supportedChainIds } from "../src/client.js";
-import { linksFor } from "../src/links.js";
+import { explorerTxUrl } from "../src/links.js";
+import { explorerAddressUrl } from "./fixtures/api.js";
 import { FIXTURE, useFixtureRegistry, useShippedRegistry } from "./fixtures/registry.js";
 
 describe("the shipped registry", () => {
@@ -226,27 +227,38 @@ describe("the shipped registry", () => {
       expect(vaultEntrySchema.safeParse(row(id)).success, `schema refuses supported chain ${id}`).toBe(true);
       expect(chainIdForKey(CHAIN_INFO[id].key)).toBe(id);
       const address = "0x040fCA12673778FEED5DA7b2ccFbbAb0cc0134Cf";
-      expect(linksFor({ chainId: id, address, chassis: "fusion" }).explorer).toMatch(new RegExp(`^https://[a-z.]+/address/${address}$`));
+      expect(explorerAddressUrl({ chainId: id, address })).toMatch(new RegExp(`^https://[a-z.]+/address/${address}$`));
     }
     expect(supportedChainIds).toEqual([8453, 42161, 4663, 1, 143]);
     for (const id of [10, 56, 137, 0]) expect(vaultEntrySchema.safeParse(row(id)).success, `schema accepts unsupported chain ${id}`).toBe(false);
     // A chain the explorer map does not know THROWS — it used to interpolate `undefined` into a URL.
-    expect(() => linksFor({ chainId: 10 as never, address: "0x040fCA12673778FEED5DA7b2ccFbbAb0cc0134Cf", chassis: "fusion" })).toThrow(/no block explorer is recorded for chain 10/);
+    expect(() => explorerTxUrl(10 as never, "0xabc")).toThrow(/no block explorer is recorded for chain 10/);
   });
 
-  it("each vault links to ITS chain's explorer, and to the Morpho app only where that page exists", () => {
-    expect(linksFor(getVault("tlCashPlusUSDC2"))).toEqual({
-      explorer: "https://basescan.org/address/0x040fCA12673778FEED5DA7b2ccFbbAb0cc0134Cf",
-      app: "https://app.morpho.org/base/vault/0x040fCA12673778FEED5DA7b2ccFbbAb0cc0134Cf",
-    });
-    // Measured 2026-10-02: Morpho's app answers 404 for Test 2C on Arbitrum and for Test 2B on Base,
-    // so neither gets an app link — a dead link is not a verification path. Restate each when its
-    // page exists. 2B is the case that needs the per-ADDRESS list: it is a Morpho V2 vault on Base.
-    expect(linksFor(getVault("tlCashPlusUSDC2C"))).toEqual({ explorer: "https://arbiscan.io/address/0x4057a63953142Ac2b3E5dB1954Fc14d578662587" });
-    expect(linksFor(getVault("tlCashPlusUSDC2B"))).toEqual({ explorer: "https://basescan.org/address/0x91BcEbA5feCB9E92d80F1845B55cC56621E9352F" });
-    expect(linksFor(getVault("tlCashPlusUSDG2D"))).toEqual({ explorer: "https://robinhoodchain.blockscout.com/address/0x758f00731943aA88e8C7fB709e0B727903B4F833" });
-    expect(linksFor(getVault("tlCashPlusUSDC2E"))).toEqual({ explorer: "https://etherscan.io/address/0x2AA9B1F12bbFE1E01dcb4DD52E6836d68416e3B6" });
-    expect(linksFor(getVault("tlCashPlusUSDC2F"))).toEqual({ explorer: "https://monadscan.com/address/0x163295A4d4381745A205DC5E9A436a3f51791593" });
+  it("every supported chain has a block explorer for transactions, and an unknown chain throws", () => {
+    const tx = "0xabc";
+    const want: Record<number, string> = {
+      8453: "https://basescan.org/tx/0xabc",
+      42161: "https://arbiscan.io/tx/0xabc",
+      4663: "https://robinhoodchain.blockscout.com/tx/0xabc",
+      1: "https://etherscan.io/tx/0xabc",
+      143: "https://monadscan.com/tx/0xabc",
+    };
+    expect(Object.keys(want).map(Number).sort()).toEqual([...supportedChainIds].sort());
+    for (const id of supportedChainIds) expect(explorerTxUrl(id, tx), `chain ${id}`).toBe(want[id]);
+    expect(() => explorerTxUrl(10 as never, tx)).toThrow(/no block explorer is recorded for chain 10/);
+  });
+
+  it("the test API's explorer link for each vault is its address on ITS chain's explorer", () => {
+    expect(listVaults().map((v) => explorerAddressUrl(v))).toEqual([
+      "https://basescan.org/address/0x040fCA12673778FEED5DA7b2ccFbbAb0cc0134Cf",
+      "https://basescan.org/address/0x1516D2c082b9cc9af852B1Ebc828f168F27299ef",
+      "https://basescan.org/address/0x91BcEbA5feCB9E92d80F1845B55cC56621E9352F",
+      "https://arbiscan.io/address/0x4057a63953142Ac2b3E5dB1954Fc14d578662587",
+      "https://robinhoodchain.blockscout.com/address/0x758f00731943aA88e8C7fB709e0B727903B4F833",
+      "https://etherscan.io/address/0x2AA9B1F12bbFE1E01dcb4DD52E6836d68416e3B6",
+      "https://monadscan.com/address/0x163295A4d4381745A205DC5E9A436a3f51791593",
+    ]);
   });
 
   it("names no depositor: who may deposit is on the chain, not in this repository", () => {

@@ -18,10 +18,9 @@ import { ACK_TTL_MS } from "../src/connect/ack.js";
 import { run } from "../src/cli.js";
 import { DISCLOSURES } from "../src/disclosures.js";
 import { operatorWarning } from "../src/connect/ack.js";
-import { linksFor } from "../src/links.js";
 import { defaultVault, getVault, listSolanaVaults, listVaults } from "../src/registry.js";
 import { tokenKeyFor } from "../src/invest/api.js";
-import { keptTokenWallet, noHttp, standInApi } from "./fixtures/api.js";
+import { explorerAddressUrl, keptTokenWallet, noHttp, standInApi } from "./fixtures/api.js";
 
 /**
  * `treasury connect`, offline. No browser and no key: the tests play the page by speaking its HTTP
@@ -355,7 +354,7 @@ describe("the acknowledgement before any signing page opens", () => {
         `${vault.chainId}`,
         vault.name,
         vault.symbol,
-        linksFor(vault).explorer,
+        explorerAddressUrl(vault),
         `Shares go to: ${ACCOUNT}`,
         operatorWarning(vault.warning),
         ...DISCLOSURES.plain.deposit,
