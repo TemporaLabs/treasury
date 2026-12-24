@@ -89,7 +89,7 @@ third party. Review every transaction your signer is asked to sign.
   it shows are the API's reading.
 - **An outside provider holds the portfolio.** Your USDT goes to a smart account the provider opens for you; the
   provider runs the portfolio and the withdrawals. The address of that account comes from the API;
-  Treasury checks that the account is yours before it sends or authorizes anything.
+  Treasury checks that the account is yours before it sends a deposit or asks you to sign a withdrawal.
 - **The enrolment signature cannot be read.** It is a 32-byte code from the provider. Sign it only for a deposit
   you started just now, in your own terminal.
 - **A transfer sent once is never sent again by Treasury.** If a command stops after a transfer was sent, read the
