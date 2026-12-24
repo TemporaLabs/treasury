@@ -57,6 +57,15 @@ export const DISCLOSURES = {
 } as const;
 
 /**
+ * What an owner reads before anything is signed for a portfolio deposit (`invest deposit`), after the portfolio's own fee
+ * and terms (`src/invest/terms.ts`). The sentence about the partner's key is the one the Tempora Labs web app shows.
+ */
+export const PORTFOLIO_DISCLOSURES = [
+  "Our trading partner trades in your smart account without asking you again. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
+  "This is not a bank deposit, and there is no deposit insurance. The value of your portfolio is not guaranteed. It can go down.",
+] as const;
+
+/**
  * What preparing again does, said the same way by every command that starts a request with the Tempora API. The API
  * cancels the earlier request, but nothing can take back a transaction already open in a wallet.
  */

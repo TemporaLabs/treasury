@@ -134,12 +134,13 @@ describe("an owner call", () => {
 
 describe("invest products", () => {
   it("lists only the portfolios, with what the API says about each", async () => {
-    const product = (id: string, kind: string) => ({ id, kind, name: id, status: "live", chains: ["eip155:56"], tokens: ["USDT"], minimum: { firstDepositUsd: "100", topUpUsd: "50" }, amountForms: { deposit: ["assets"], withdraw: ["all"] }, steps: { deposit: ["send_transaction"], withdraw: ["sign_typed_data+"] } });
+    const product = (id: string, kind: string) => ({ id, kind, name: id, status: "live", terms: { swapFeePct: 0.3, platformFeeConfirmed: false }, chains: ["eip155:56"], tokens: ["USDT"], minimum: { firstDepositUsd: "100", topUpUsd: "50" }, amountForms: { deposit: ["assets"], withdraw: ["all"] }, steps: { deposit: ["send_transaction"], withdraw: ["sign_typed_data+"] } });
     const client = asDotted<Client>({ products: async () => ({ ok: true, status: 200, body: { products: [product("sg-1", "portfolio"), product("vault-1", "vault")] } }) });
     const out = JSON.parse(await buildInvestCommands({ client })["invest_products"]!.handler({} as never));
     expect(out.api).toBe(`https://${HOST}`);
     expect(out.portfolios.map((p: { id: string }) => p.id)).toEqual(["sg-1"]);
     expect(out.portfolios[0].minimum).toEqual({ firstDepositUsd: "100", topUpUsd: "50" });
+    expect(out.portfolios[0].terms[0]).toBe("Trading fee: 0.30% of each trade.");
   });
 
   it("reports an API refusal as an error, never as an empty list", async () => {

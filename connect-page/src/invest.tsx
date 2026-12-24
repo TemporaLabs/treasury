@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useLogin, usePrivy, useWallets } from "@privy-io/react-auth";
 import { ButtonIcon, CheckMark, errText, Page, post, reject, rejected, secret, Status, WalletMark, type Phase } from "./shared";
 
-type View = { title: string; description: string; facts: { label: string; value: string }[]; warning?: string };
+type View = { title: string; description: string; facts: { label: string; value: string }[]; warning?: string; terms?: string[] };
 type Ask =
   | { kind: "sign_text"; message: string }
   | { kind: "sign_bytes"; bytes: string }
@@ -142,6 +142,18 @@ export function Invest({ info: first }: { info: InvestInfo }) {
               </React.Fragment>
             ))}
           </dl>
+        </section>
+      )}
+      {shown?.terms && !phase.done && (
+        <section className="oat-panel" aria-labelledby="terms-title">
+          <h2 className="oat-terms-title" id="terms-title">
+            Before you sign
+          </h2>
+          <ul className="oat-terms">
+            {shown.terms.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
         </section>
       )}
       {shown?.warning && !phase.done && (

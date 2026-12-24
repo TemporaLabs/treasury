@@ -161,6 +161,7 @@ function wallet(log: Log): OwnerWallet {
     },
     finish: async (o) => void log.push(`wallet:finish:${o.ok}`),
     url: () => undefined,
+    showTerms: () => undefined,
   };
 }
 

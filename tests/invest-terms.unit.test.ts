@@ -1,0 +1,29 @@
+/** `portfolioTerms`: what an owner reads before a portfolio deposit, from the product the API lists. */
+import { describe, expect, it } from "vitest";
+import { PORTFOLIO_DISCLOSURES } from "../src/disclosures.js";
+import { portfolioTerms, type Portfolio } from "../src/invest/terms.js";
+
+const p = (o: Record<string, unknown> = {}) => ({ id: "p", kind: "portfolio", status: "live", terms: { swapFeePct: 0.3, platformFeeConfirmed: true }, ...o }) as unknown as Portfolio;
+
+describe("portfolioTerms", () => {
+  it("gives the fee the API lists, then what every portfolio deposit is told", () => {
+    expect(portfolioTerms(p())).toEqual(["Trading fee: 0.30% of each trade.", ...PORTFOLIO_DISCLOSURES]);
+  });
+
+  it("says a missing fee is not set, and never reads it as no fee; a zero fee is shown as zero", () => {
+    expect(portfolioTerms(p({ terms: { swapFeePct: null, platformFeeConfirmed: false } })).slice(0, 2)).toEqual([
+      "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+      "Platform fee: not confirmed yet.",
+    ]);
+    expect(portfolioTerms(p({ terms: { swapFeePct: 0, platformFeeConfirmed: true } }))[0]).toBe("Trading fee: 0.00% of each trade.");
+  });
+
+  it("passes on the portfolio's own terms and warnings, and a status that is not live", () => {
+    const t = portfolioTerms(p({ status: "invite-only", warnings: ["Beta."], terms: { swapFeePct: 0.3, platformFeeConfirmed: true, text: "Terms text." } }));
+    expect(t).toEqual(["Trading fee: 0.30% of each trade.", "Terms text.", "This portfolio's status is invite-only, not live.", "Beta.", ...PORTFOLIO_DISCLOSURES]);
+  });
+
+  it("says what the provider's key can do", () => {
+    expect(PORTFOLIO_DISCLOSURES.join(" ")).toContain("On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key.");
+  });
+});

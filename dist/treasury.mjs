@@ -47587,6 +47587,10 @@ var DISCLOSURES = {
     fullTerms: "Ask your agent for the full terms at any time."
   }
 };
+var PORTFOLIO_DISCLOSURES = [
+  "Our trading partner trades in your smart account without asking you again. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
+  "This is not a bank deposit, and there is no deposit insurance. The value of your portfolio is not guaranteed. It can go down."
+];
 var REPLACES_EARLIER = "PREPARING AGAIN REPLACES: this cancels an earlier request of the same kind, for the same wallet and the same vault or portfolio, that was still waiting to be signed, even one prepared in another session. What that request already put in front of a wallet can still be confirmed there, and the money could then move twice: have the operator close any earlier signing page or wallet prompt first.";
 
 // src/connect/session.ts
@@ -53573,14 +53577,16 @@ function ownerWallet(ownerInput, title, deps = {}) {
   let page;
   const opened = () => page ??= (deps.openPage ?? openInvestPage)(owner, title, { open: deps.open ?? announce, ttlMs: deps.ttlMs ?? INVEST.pageTtlMs });
   let shown;
+  let terms;
   const ask = async (view2, a) => {
     const p = await opened();
     shown = p.url;
-    return p.ask(view2, a);
+    return p.ask(terms ? { ...view2, terms } : view2, a);
   };
   return {
     ask,
     url: () => shown,
+    showTerms: (t) => void (terms = t),
     signIn: async (signer2, message) => {
       const c = checkChallenge(message, { host: apiHost(), owner: signer2, now: now() });
       const a = await ask(
@@ -69421,6 +69427,19 @@ async function assertMayWithdraw(owner, account, read = readAccount) {
   }
 }
 
+// src/invest/terms.ts
+function portfolioTerms(p) {
+  const { swapFeePct: fee, platformFeeConfirmed, text: text3 } = p.terms;
+  return [
+    typeof fee === "number" && Number.isFinite(fee) ? `Trading fee: ${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+    ...platformFeeConfirmed ? [] : ["Platform fee: not confirmed yet."],
+    ...text3 ? [text3] : [],
+    ...p.status === "live" ? [] : [`This portfolio's status is ${p.status}, not live.`],
+    ...p.warnings ?? [],
+    ...PORTFOLIO_DISCLOSURES
+  ];
+}
+
 // src/invest/withdraw.ts
 var DOMAIN_TYPE = [
   { name: "name", type: "string" },
@@ -69583,7 +69602,7 @@ function buildInvestCommands(deps = {}) {
     "invest_products",
     {
       title: "List Smart Growth portfolios",
-      description: "The Smart Growth portfolios the Tempora API offers, read from the API now: each one's `id` (the value every other invest command takes as `product`), name, status, chain and deposit token, its minimums (`minimum.firstDepositUsd` for a first deposit, `minimum.topUpUsd` for a later one), the forms a deposit and a withdrawal may take (`amountForms`), and the steps the owner's wallet will be asked for (`steps`). A portfolio whose status is not `live` may refuse a deposit: say so to the operator. No sign-in is needed.",
+      description: "The Smart Growth portfolios the Tempora API offers, read from the API now: each one's `id` (the value every other invest command takes as `product`), name, status, chain and deposit token, its minimums (`minimum.firstDepositUsd` for a first deposit, `minimum.topUpUsd` for a later one), the forms a deposit and a withdrawal may take (`amountForms`), the steps the owner's wallet will be asked for (`steps`), and the fee and terms an owner reads before depositing (`terms`): show those to the operator, word for word, before a first deposit. A portfolio whose status is not `live` may refuse a deposit: say so to the operator. No sign-in is needed.",
       inputSchema: {}
     },
     guarded2(async () => {
@@ -69600,7 +69619,8 @@ function buildInvestCommands(deps = {}) {
           tokens: p.tokens,
           minimum: p.minimum,
           amountForms: p.amountForms,
-          steps: p.steps
+          steps: p.steps,
+          terms: portfolioTerms(p)
         }))
       });
     })
@@ -69629,7 +69649,7 @@ function buildInvestCommands(deps = {}) {
     "invest_deposit",
     {
       title: "Deposit USDT into a Smart Growth portfolio",
-      description: `Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in \`invest products\`. Answers with the request and its state: \`completed\` once the transfer has landed and been verified by the API. A request still settling is read again with \`invest request\`. Never repeat a deposit whose transfer was sent: read its request first. ${REPLACES_EARLIER}`,
+      description: `Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. The page shows the portfolio's fee and terms before the first signature. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in \`invest products\`. Answers with the request and its state: \`completed\` once the transfer has landed and been verified by the API. A request still settling is read again with \`invest request\`. Never repeat a deposit whose transfer was sent: read its request first. ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg2,
         amount_usdt: external_exports.string().describe('the USDT amount the operator chose, as a plain decimal with at most 6 places, e.g. "100" or "12.5"')
@@ -69640,7 +69660,7 @@ function buildInvestCommands(deps = {}) {
       const out = await withWallet(
         `Invest: deposit into ${product}`,
         async (o2, w, c) => {
-          await portfolio(c, product);
+          w.showTerms(portfolioTerms(await portfolio(c, product)));
           const r = await call3(o2, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure3("The API did not start the deposit", r);
           const prepare = async (q, s2) => {

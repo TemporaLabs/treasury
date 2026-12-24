@@ -69,6 +69,8 @@ li[data-state="done"] .oat-step-mark { background: rgba(31, 122, 74, .12); borde
 .oat-mono { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-size: 13px; word-break: break-all; }
 .oat-dl a { color: var(--navy); }
 
+.oat-terms-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+.oat-terms { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--ink); }
 .oat-status { margin: 0; font-size: 14.5px; color: var(--slate); text-align: center; }
 .oat-sent { list-style: none; padding: 0; display: grid; gap: 4px; }
 .oat-status[data-tone="ok"] { color: var(--ok); }

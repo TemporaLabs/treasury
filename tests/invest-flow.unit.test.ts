@@ -36,7 +36,7 @@ const HASH = `0x${"7".repeat(64)}`;
 
 const transferData = (to: Address, raw: bigint) => encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, raw] });
 
-const product = { id: PRODUCT, kind: "portfolio", name: "Smart Growth 20", status: "live", chains: ["eip155:56"], tokens: ["USDT"], minimum: { firstDepositUsd: "100", topUpUsd: "50" } };
+const product = { id: PRODUCT, kind: "portfolio", name: "Smart Growth 20", status: "live", terms: { swapFeePct: 0.3, platformFeeConfirmed: false }, chains: ["eip155:56"], tokens: ["USDT"], minimum: { firstDepositUsd: "100", topUpUsd: "50" } };
 
 function request(o: Partial<Request> & { steps: Request["steps"] }): Request {
   return { requestId: "req_1", action: "deposit", state: "requires_action", chose: { product: PRODUCT }, expiresAt: new Date(NOW + 3_600_000).toISOString(), ...o } as Request;
@@ -83,6 +83,7 @@ function wallet(log: Log, answer: (a: WalletAsk) => Answer | Promise<Answer>, se
     },
     finish: async () => undefined,
     url: () => undefined,
+    showTerms: (t) => void log.push(`page:terms:${t.length}`),
   };
 }
 
@@ -129,7 +130,7 @@ describe("invest deposit", () => {
     });
     const seen: { view: StepView; ask: WalletAsk }[] = [];
     const out = await run(client, wallet(log, signs, seen), "invest_deposit", { product: PRODUCT, amount_usdt: "100" });
-    expect(log).toEqual(["api:products", "api:deposit", "wallet:sign_bytes", "api:submit:s1", "wallet:send", "api:submit:s2"]);
+    expect(log).toEqual(["api:products", "page:terms:4", "api:deposit", "wallet:sign_bytes", "api:submit:s1", "wallet:send", "api:submit:s2"]);
     expect(bodies[0]).toEqual({ product: PRODUCT, amount: { kind: "assets", assetId: BNB_USDT_ASSET_ID, raw: RAW_100.toString() }, chain: "eip155:56", token: "USDT" });
     expect(bodies[2]).toEqual({ kind: "transaction", txHash: HASH, wallet: null });
     expect(seen[0]!.ask).toEqual({ kind: "sign_bytes", bytes: ENROL_BYTES });
@@ -333,6 +334,35 @@ describe("invest deposit", () => {
     });
     const out = await run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" });
     expect(out).toMatchObject({ settled: false, request: { state: "processing" } });
+  });
+});
+
+describe("a deposit's fee and terms", () => {
+  it("are on the page before the first thing the wallet is asked", async () => {
+    const log: Log = [];
+    const client = api(log, {
+      deposit: () => request({ smartAccount: ACCOUNT, steps: [transfer()] as never }),
+      submit: () => request({ state: "completed", smartAccount: ACCOUNT, steps: [transfer({ state: "landed" })] as never }),
+    });
+    await run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" });
+    const terms = log.findIndex((l) => l.startsWith("page:terms:"));
+    expect(terms).toBeGreaterThanOrEqual(0);
+    expect(terms).toBeLessThan(log.indexOf("api:deposit"));
+    expect(terms).toBeLessThan(log.findIndex((l) => l.startsWith("wallet:")));
+  });
+
+  it("stay on every step the page shows, the sign-in included, and on none before they are given", async () => {
+    const views: StepView[] = [];
+    const w = ownerWallet(OWNER, "t", {
+      now: () => NOW,
+      openPage: (async () => ({ url: "u", opened: true, done: Promise.resolve(), finish: () => undefined, ask: async (view: StepView) => (views.push(view), { kind: "answered", value: "0xsig" }) })) as never,
+    });
+    const message = ["Tempora sign-in", `Host: ${HOST}`, "Client: treasury-cli", `Owner: ${OWNER}`, "Nonce: 0123456789abcdef0123456789abcdef", `Issued: ${new Date(NOW).toISOString()}   Expires: ${new Date(NOW + 300_000).toISOString()}`].join("\n");
+    await w.signIn(OWNER, message);
+    w.showTerms(["a", "b"]);
+    await w.signIn(OWNER, message);
+    await w.ask({ title: "t", description: "d", facts: [] }, { kind: "sign_bytes", bytes: "0x00" });
+    expect(views.map((v) => v.terms)).toEqual([undefined, ["a", "b"], ["a", "b"]]);
   });
 });
 

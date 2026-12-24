@@ -30,6 +30,8 @@ export interface OwnerWallet {
   finish(outcome: { ok: true; text: string } | { ok: false; reason: string }): Promise<void>;
   /** The page's address, once opened. */
   url(): string | undefined;
+  /** From here on, every step the page shows carries these lines above the wallet button (a deposit's fee and terms). */
+  showTerms(terms: readonly string[]): void;
 }
 
 export interface WalletDeps {
@@ -52,16 +54,18 @@ export function ownerWallet(ownerInput: string, title: string, deps: WalletDeps 
   let page: Promise<InvestPage> | undefined;
   const opened = () => (page ??= (deps.openPage ?? openInvestPage)(owner, title, { open: deps.open ?? announce, ttlMs: deps.ttlMs ?? INVEST.pageTtlMs }));
   let shown: string | undefined;
+  let terms: readonly string[] | undefined;
 
   const ask = async (view: StepView, a: WalletAsk): Promise<Answer> => {
     const p = await opened();
     shown = p.url;
-    return p.ask(view, a);
+    return p.ask(terms ? { ...view, terms } : view, a);
   };
 
   return {
     ask,
     url: () => shown,
+    showTerms: (t) => void (terms = t),
     signIn: async (signer: Address, message: string) => {
       // `asOwner` has checked the message line by line; the facts shown are read from it again, never from the API.
       const c = checkChallenge(message, { host: apiHost(), owner: signer, now: now() });
