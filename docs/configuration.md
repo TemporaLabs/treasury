@@ -61,8 +61,8 @@ With `TREASURY_PROPOSE_ONLY=1`, Treasury reads, quotes and prepares unsigned ste
 
 - every `connect` command, `earn submit`, `invest deposit`, `invest withdraw`, and `--cancel` on `earn request` and
   `invest request`. Each exits 1 with `"refused": "propose_only"` and does nothing;
-- any page. A read or a prepare that needs the owner to sign in to the Tempora API exits 1 instead of opening one. A
-  sign-in made before the setting was turned on keeps working until it expires.
+- any page. A read or a prepare that needs the owner to sign in to the Tempora API answers the same way instead of
+  opening one. A sign-in made before the setting was turned on keeps working until it expires.
 
 Preparing still starts a request with the Tempora API; nothing in it is signed or sent. A new request also replaces an
 earlier one of the same kind, for the same wallet and vault, that was still waiting to be signed ([why it matters](tools.md#earn_prepare_deposit--prepare)).

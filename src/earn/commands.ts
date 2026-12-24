@@ -51,7 +51,7 @@ import { apiClient, apiUrl, failure, notConnected, withOwner } from "../invest/a
 import { ownerWallet, type OwnerWallet, type WalletDeps } from "../invest/flow.js";
 import { EARN } from "../config/earn.js";
 import { assetsAmount, chainOf, knownChain, mcpClient, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, type VaultProduct } from "./api.js";
-import { ownerRunsIt } from "../propose-only.js";
+import { ownerRunsIt, PageRefused } from "../propose-only.js";
 import { checkedSteps, depositIntent, intentOf, nextStep, offerOf, SIGNER_RULES, uncheckedSteps, withdrawIntent, type Offer, type WithdrawAmount } from "./request.js";
 import { parseAmount } from "../units.js";
 
@@ -186,6 +186,7 @@ const guarded =
     try {
       return await fn(...a);
     } catch (e) {
+      if (e instanceof PageRefused) throw e;
       const msg = e instanceof Error ? e.message : String(e);
       const redacted = redactEndpoints(msg);
       // A thrown transport error on the public endpoint gets the same sentence a returned one does. A command that reads

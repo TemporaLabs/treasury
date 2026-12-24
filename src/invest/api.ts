@@ -6,7 +6,7 @@
  * as the test one, and must still be https (the client refuses plain http to any host but this machine). The host it
  * names is the one the sign-in message must carry, so a message naming any other host is never signed.
  */
-import { ownerRunsIt } from "../propose-only.js";
+import { ownerRunsIt, PageRefused } from "../propose-only.js";
 import { createClient, signIn, withOwnerRetry, type Client, type Result, type SignedIn } from "@temporalabs/client";
 import { getAddress, type Address } from "viem";
 import { INVEST } from "../config/invest.js";
@@ -78,12 +78,21 @@ export async function withOwner<T>(
   const host = apiHost();
   // A kept token is used only if it outlasts what the caller needs it for (`minValidMs` from now).
   const kept = readOwnerToken(key, now() + (deps.minValidMs ?? 0));
+  // The client answers a failed signature as a result, in its own words: a refused page is kept, and thrown as it is.
+  let refused: PageRefused | undefined;
   const fresh = (): Promise<Result<SignedIn>> => {
     // A token the API refused is forgotten before the new sign-in, so a failed sign-in never leaves it to be tried again.
     clearOwnerToken(key);
     return signIn(client, {
       owner,
-      signMessage: (message: string) => signMessage(owner, message),
+      signMessage: async (message: string) => {
+        try {
+          return await signMessage(owner, message);
+        } catch (e) {
+          if (e instanceof PageRefused) refused = e;
+          throw e;
+        }
+      },
       // The client goes on only when this returns true; `checkChallenge` throws on anything it refuses.
       check: (message: string) => {
         checkChallenge(message, { host, owner, now: now() });
@@ -92,7 +101,7 @@ export async function withOwner<T>(
       audience: "both",
     });
   };
-  return withOwnerRetry(
+  const r = await withOwnerRetry(
     {
       ...(kept !== undefined && { token: kept }),
       signIn: fresh,
@@ -100,4 +109,6 @@ export async function withOwner<T>(
     },
     call,
   );
+  if (refused) throw refused;
+  return r;
 }

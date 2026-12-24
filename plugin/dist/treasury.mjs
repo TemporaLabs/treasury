@@ -47848,8 +47848,10 @@ function proposeOnlyRefusal(tool, flags) {
   return flag === void 0 ? void 0 : `refused: ${tool.replace("_", " ")} does not take --${flag}: ${why}`;
 }
 var ownerRunsIt = () => proposeOnly() ? " (the owner runs that one, with TREASURY_PROPOSE_ONLY off)" : "";
+var PageRefused = class extends Error {
+};
 function assertPagesAllowed() {
-  if (proposeOnly()) throw new Error("refused: this needs a page for the wallet's owner to sign in or confirm, and TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed");
+  if (proposeOnly()) throw new PageRefused("refused: this needs a page for the wallet's owner to sign in or confirm, and TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed");
 }
 
 // node_modules/@temporalabs/client/build/index.js
@@ -53142,11 +53144,19 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
   const key = tokenKeyFor(owner);
   const host = apiHost();
   const kept = readOwnerToken(key, now() + (deps.minValidMs ?? 0));
+  let refused3;
   const fresh = () => {
     clearOwnerToken(key);
     return signIn(client, {
       owner,
-      signMessage: (message) => signMessage(owner, message),
+      signMessage: async (message) => {
+        try {
+          return await signMessage(owner, message);
+        } catch (e4) {
+          if (e4 instanceof PageRefused) refused3 = e4;
+          throw e4;
+        }
+      },
       // The client goes on only when this returns true; `checkChallenge` throws on anything it refuses.
       check: (message) => {
         checkChallenge(message, { host, owner, now: now() });
@@ -53155,7 +53165,7 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
       audience: "both"
     });
   };
-  return withOwnerRetry(
+  const r = await withOwnerRetry(
     {
       ...kept !== void 0 && { token: kept },
       signIn: fresh,
@@ -53163,6 +53173,8 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
     },
     call3
   );
+  if (refused3) throw refused3;
+  return r;
 }
 
 // src/connect/open.ts
@@ -66956,6 +66968,7 @@ var guarded = (fn, o2 = {}) => async (...a) => {
   try {
     return await fn(...a);
   } catch (e4) {
+    if (e4 instanceof PageRefused) throw e4;
     const msg = e4 instanceof Error ? e4.message : String(e4);
     const redacted = redactEndpoints(msg);
     const hint = RPC_FAILURE.test(redacted) && (!o2.api || isSolanaCall(a[0])) ? hintFor(hintChain(a[0])) : void 0;
@@ -69403,6 +69416,7 @@ var guarded2 = (fn) => async (...a) => {
   try {
     return await fn(...a);
   } catch (e4) {
+    if (e4 instanceof PageRefused) throw e4;
     throw new Error(redactEndpoints(e4 instanceof Error ? e4.message : String(e4)));
   }
 };
@@ -69719,9 +69733,10 @@ async function run(argv) {
     return fail(`unknown command ${JSON.stringify(`${skill} ${second}`)}; commands: ${mine.map(([n]) => n.slice(skill.length + 1)).join(", ")}`);
   }
   if (rest[0] === "--help" || rest[0] === "-h") return { stdout: JSON.stringify(describe3(skill, name, command), null, 2), code: 0 };
+  const refused3 = (error62) => ({ stderr: JSON.stringify({ error: error62, refused: "propose_only", command: name }, null, 2), code: 1 });
   const refusal = (flags) => {
     const why = proposeOnlyRefusal(name, flags);
-    return why === void 0 ? void 0 : { stderr: JSON.stringify({ error: why, refused: "propose_only", command: name }, null, 2), code: 1 };
+    return why === void 0 ? void 0 : refused3(why);
   };
   let args;
   try {
@@ -69736,6 +69751,7 @@ async function run(argv) {
   try {
     return { stdout: await command.handler(args), code: 0 };
   } catch (e4) {
+    if (e4 instanceof PageRefused) return refused3(e4.message);
     return fail(e4 instanceof Error ? e4.message : String(e4));
   }
 }

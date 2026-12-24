@@ -5,6 +5,7 @@
  * asks for one. `fetch` itself is replaced by one that records and refuses, so a request that went anywhere but the
  * stand-ins fails the test that made it.
  */
+import { PageRefused } from "../src/propose-only.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -641,7 +642,9 @@ describe("the sign-in", () => {
       expect(JSON.parse(await read([])).position).toBe("none");
       rmSync(join(home, "owner-tokens.json"), { force: true });
       const log: Log = [];
-      await expect(read(log)).rejects.toThrow(/TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed/);
+      const refused = await read(log).catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(PageRefused); // `run` marks it `"refused": "propose_only"`
+      expect((refused as Error).message).toMatch(/TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed/);
       expect(log).toEqual(["mcp:product", "http:sign_in_challenge"]);
       expect(opened).toEqual([]);
       // Control: with the setting off, the same read does open the page.

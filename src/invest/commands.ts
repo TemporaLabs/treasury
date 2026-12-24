@@ -12,6 +12,7 @@
  * Nothing here signs. Owner calls sign in through the connect page (`api.ts`), and every step the owner's wallet is
  * asked to sign or send is checked first by the client's own checks.
  */
+import { PageRefused } from "../propose-only.js";
 import { REPLACES_EARLIER } from "../disclosures.js";
 import { z } from "zod";
 import type { Client, Request, Result } from "@temporalabs/client";
@@ -35,6 +36,7 @@ const guarded =
     try {
       return await fn(...a);
     } catch (e) {
+      if (e instanceof PageRefused) throw e;
       throw new Error(redactEndpoints(e instanceof Error ? e.message : String(e)));
     }
   };
