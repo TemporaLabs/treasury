@@ -64,7 +64,8 @@ With `TREASURY_PROPOSE_ONLY=1`, Treasury reads, quotes and prepares unsigned ste
 - any page. A read or a prepare that needs the owner to sign in to the Tempora API exits 1 instead of opening one. A
   sign-in made before the setting was turned on keeps working until it expires.
 
-Preparing still starts a request with the Tempora API; nothing in it is signed or sent.
+Preparing still starts a request with the Tempora API; nothing in it is signed or sent. A new request also replaces an
+earlier one of the same kind, for the same wallet and vault, that was still waiting to be signed ([why it matters](tools.md#earn_prepare_deposit--prepare)).
 [`registry/propose-only.json`](../registry/propose-only.json) lists what each command and flag does, and a command that
 is not in the list is refused.
 

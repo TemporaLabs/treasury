@@ -123,6 +123,12 @@ describe("with the setting on", () => {
     expect(JSON.parse(r.stdout!)).toMatchObject({ mode: "health", apiStatus: "unreachable" });
   });
 
+  it("an answer that names a refused command says the owner runs it with the setting off", async () => {
+    for (const skill of ["earn", "invest"]) expect((await run([skill, "balance"])).stderr, skill).toMatch(/treasury connect wallet.*the owner runs that one, with TREASURY_PROPOSE_ONLY off/);
+    delete process.env["TREASURY_PROPOSE_ONLY"];
+    expect((await run(["invest", "balance"])).stderr).not.toContain("TREASURY_PROPOSE_ONLY");
+  });
+
   it("a command or a flag the list does not name is refused, inherited names included", () => {
     for (const tool of ["earn_new_thing", "constructor", "toString", "__proto__"]) expect(proposeOnlyRefusal(tool, []), tool).toMatch(/^refused: /);
     for (const flag of ["new_flag", "constructor"]) expect(proposeOnlyRefusal("earn_balance", [flag]), flag).toMatch(/does not take/);
@@ -135,5 +141,13 @@ describe("with the setting on", () => {
     const h = await serveOnce(flow);
     h.close();
     await h.done;
+  });
+});
+
+describe("preparing again", () => {
+  it("every command that prepares a deposit or a withdrawal says it replaces an earlier unsigned one, and no other does", () => {
+    const say = Object.entries(TOOLS).filter(([, c]) => /PREPARING AGAIN REPLACES/.test(c.description)).map(([k]) => k).sort();
+    expect(say).toEqual(["connect_deposit", "connect_withdraw", "earn_prepare_deposit", "earn_prepare_withdraw", "invest_deposit", "invest_withdraw"]);
+    for (const t of say) expect(TOOLS[t as keyof typeof TOOLS]!.description, t).toMatch(/the money could then move twice: have the operator close any earlier signing page or wallet prompt first/);
   });
 });

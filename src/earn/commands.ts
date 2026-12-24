@@ -42,7 +42,7 @@ import { CHAIN_INFO, resolvedRpcSecrets, publicRpcHint, supportedChainIds, type 
 import { defaultChainId, depositableSolanaVaults, listSolanaVaults, listVaults, offeredChainKeys, resolveAnyVault } from "../registry.js";
 import type { VaultEntry } from "../registry-schema.js";
 import { PACKAGE_VERSION } from "../version.js";
-import { DISCLOSURES } from "../disclosures.js";
+import { DISCLOSURES, REPLACES_EARLIER } from "../disclosures.js";
 import { formatUnits, type Address } from "viem";
 import type { Client, Product, Request, Result, WithdrawBody } from "@temporalabs/client";
 import type { McpClient } from "@temporalabs/client/mcp";
@@ -51,6 +51,7 @@ import { apiClient, apiUrl, failure, notConnected, withOwner } from "../invest/a
 import { ownerWallet, type OwnerWallet, type WalletDeps } from "../invest/flow.js";
 import { EARN } from "../config/earn.js";
 import { assetsAmount, chainOf, knownChain, mcpClient, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, type VaultProduct } from "./api.js";
+import { ownerRunsIt } from "../propose-only.js";
 import { checkedSteps, depositIntent, intentOf, nextStep, offerOf, SIGNER_RULES, uncheckedSteps, withdrawIntent, type Offer, type WithdrawAmount } from "./request.js";
 import { parseAmount } from "../units.js";
 
@@ -296,7 +297,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     const owner = getAddress(s.account);
     if (account !== undefined && account.toLowerCase() !== owner.toLowerCase()) {
       throw new Error(
-        `refused: account ${account} is not the connected wallet (${owner}). These reads act only for the connected wallet: leave --account out, or connect that wallet with \`treasury connect wallet\``,
+        `refused: account ${account} is not the connected wallet (${owner}). These reads act only for the connected wallet: leave --account out, or connect that wallet with \`treasury connect wallet\`${ownerRunsIt()}`,
       );
     }
     return owner;
@@ -605,7 +606,8 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     {
       title: "Prepare an unsigned deposit",
       description:
-        "Starts a deposit with the Tempora API for the connected wallet and returns its UNSIGNED steps — on an EVM chain an approve of exactly the amount to the vault, then the deposit, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true. Amount is in the vault's asset — USDC, or USDG on Robinhood Chain; `amount_usdc` keeps its name for every asset. On an EVM chain `terms_sha256` is required: the sha256 `earn terms` showed for the terms the operator accepted; terms that changed since are refused, and must be shown again. Every step is checked before it is returned: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected wallet, both for exactly the amount. The envelope names the `chain` and `chainId` the steps are for: say which chain to the operator, and if they have not chosen one, ask before calling this. NOTHING IS SUBMITTED: send a step that is `ready` from the connected wallet, then `earn submit` its transaction hash; a step that is `waiting` (the deposit, until the approval is submitted) is read again with `earn request`. This tool cannot sign or send, and the deposit has not happened until the steps confirm. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata.",
+        "Starts a deposit with the Tempora API for the connected wallet and returns its UNSIGNED steps — on an EVM chain an approve of exactly the amount to the vault, then the deposit, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true. Amount is in the vault's asset — USDC, or USDG on Robinhood Chain; `amount_usdc` keeps its name for every asset. On an EVM chain `terms_sha256` is required: the sha256 `earn terms` showed for the terms the operator accepted; terms that changed since are refused, and must be shown again. Every step is checked before it is returned: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected wallet, both for exactly the amount. The envelope names the `chain` and `chainId` the steps are for: say which chain to the operator, and if they have not chosen one, ask before calling this. NOTHING IS SUBMITTED: send a step that is `ready` from the connected wallet, then `earn submit` its transaction hash; a step that is `waiting` (the deposit, until the approval is submitted) is read again with `earn request`. This tool cannot sign or send, and the deposit has not happened until the steps confirm. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata." +
+        ` On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: productArg,
         chain,
@@ -656,7 +658,8 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     {
       title: "Prepare an unsigned withdrawal",
       description:
-        "Starts a withdrawal with the Tempora API for the connected wallet and returns its UNSIGNED step — on an EVM chain a withdraw or redeem from the vault, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true, which names the `chain` the step is for: a position is withdrawn on the chain it is on, so name the vault (or its chain) and never ask the operator to choose one. On an EVM chain give exactly one of: --amount_usdc (an amount of the vault's asset), --all (a switch: everything, as a redeem of every share), or --shares_exact (a number of shares, copied verbatim from `sharesExact` in `earn balance`; never a rounded number). The step is checked before it is returned: only from the vault, paid to and owned by the connected wallet, for exactly the amount asked. NOTHING IS SUBMITTED: send the step from the connected wallet, then `earn submit` its transaction hash. On Solana, --all goes with --shares_exact, and --receiver must be the account itself. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata.",
+        "Starts a withdrawal with the Tempora API for the connected wallet and returns its UNSIGNED step — on an EVM chain a withdraw or redeem from the vault, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true, which names the `chain` the step is for: a position is withdrawn on the chain it is on, so name the vault (or its chain) and never ask the operator to choose one. On an EVM chain give exactly one of: --amount_usdc (an amount of the vault's asset), --all (a switch: everything, as a redeem of every share), or --shares_exact (a number of shares, copied verbatim from `sharesExact` in `earn balance`; never a rounded number). The step is checked before it is returned: only from the vault, paid to and owned by the connected wallet, for exactly the amount asked. NOTHING IS SUBMITTED: send the step from the connected wallet, then `earn submit` its transaction hash. On Solana, --all goes with --shares_exact, and --receiver must be the account itself. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata." +
+        ` On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: productArg,
         chain,

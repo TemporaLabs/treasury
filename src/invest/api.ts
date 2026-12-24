@@ -6,6 +6,7 @@
  * as the test one, and must still be https (the client refuses plain http to any host but this machine). The host it
  * names is the one the sign-in message must carry, so a message naming any other host is never signed.
  */
+import { ownerRunsIt } from "../propose-only.js";
 import { createClient, signIn, withOwnerRetry, type Client, type Result, type SignedIn } from "@temporalabs/client";
 import { getAddress, type Address } from "viem";
 import { INVEST } from "../config/invest.js";
@@ -39,7 +40,7 @@ export function failure(what: string, r: Extract<Result<unknown>, { ok: false }>
 }
 
 /** The refusal for an owner call with no wallet connected: the connected wallet is the only owner either command acts for. */
-export const notConnected = (): Error => new Error("no wallet is connected — run `treasury connect wallet` first, and let the operator sign in");
+export const notConnected = (): Error => new Error("no wallet is connected — run `treasury connect wallet` first, and let the operator sign in" + ownerRunsIt());
 
 /** Has the owner's wallet sign a message, and returns the signature. The connect page provides it. */
 export type MessageSigner = (owner: Address, message: string) => Promise<string>;

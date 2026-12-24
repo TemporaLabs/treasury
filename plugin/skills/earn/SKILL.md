@@ -253,6 +253,10 @@ where they apply:
       `ready`, then send it and `earn_submit` its hash the same way. Follow the envelope's `next_step`, which says this
       for the request in hand.
 
+   🔴 **Preparing again replaces an earlier request** of the same kind for this wallet and vault that was still unsigned,
+   even one prepared in another session. A transaction it already opened in a wallet can still be confirmed, and the money
+   would move twice: ask the operator first, and have them close any earlier signing page or wallet prompt.
+
    🔴 **Never send a step again because of a refusal.** A refused `earn_submit` names its code; the transaction may
    well have landed. Read the request with `earn_request` (by `--request_id`, or `--tx_hash`) and report what it
    says. A request nothing was sent for can be cancelled with `earn_request --request_id <id> --cancel`. **Then

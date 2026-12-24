@@ -40,6 +40,9 @@ export function proposeOnlyRefusal(tool: string, flags: readonly string[]): stri
   return flag === undefined ? undefined : `refused: ${tool.replace("_", " ")} does not take --${flag}: ${why}`;
 }
 
+/** What to add after naming a command the setting refuses, while it is on: who runs it instead. Empty when it is off. */
+export const ownerRunsIt = (): string => (proposeOnly() ? " (the owner runs that one, with TREASURY_PROPOSE_ONLY off)" : "");
+
 /** Throws while the setting is on. Called before any page is served. */
 export function assertPagesAllowed(): void {
   if (proposeOnly()) throw new Error("refused: this needs a page for the wallet's owner to sign in or confirm, and TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed");

@@ -8,6 +8,7 @@
  * redeem only from the vault, paid to and owned by the owner, for exactly the amount asked. A step the API has not
  * prepared yet (`waiting`) has nothing to send, and says when it will.
  */
+import { ownerRunsIt } from "../propose-only.js";
 import { checkSteps, type Request, type VaultIntent } from "@temporalabs/client";
 import { decodeFunctionData, formatUnits, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../abi/erc4626.js";
@@ -70,7 +71,7 @@ export function offerOf(r: Request, now: number): Offer {
       case "hand_back":
         return {
           send: null,
-          why: `Do not send step ${String(next.stepId)} again: it may already have been sent. Hand back the hash of the transaction that carries it with \`treasury earn submit --request_id ${rid} --step_id ${String(next.stepId)} --tx_hash <its hash>\`.`,
+          why: `Do not send step ${String(next.stepId)} again: it may already have been sent. Hand back the hash of the transaction that carries it with \`treasury earn submit --request_id ${rid} --step_id ${String(next.stepId)} --tx_hash <its hash>\`${ownerRunsIt()}.`,
         };
       case "done":
         return { send: null, why: `Request ${rid} is done: there is nothing more to send for it.` };
@@ -157,7 +158,7 @@ export function checkedSteps(r: Request, p: VaultProduct, intent: VaultIntent, o
   if (!c.ok) {
     throw new Error(
       `refused${c.step !== null ? ` (step ${c.step + 1} of ${r.steps.length})` : ""}: ${c.reason}. Nothing from request ${r.requestId} is handed out to sign; ` +
-        `cancel it with \`treasury earn request --request_id ${r.requestId} --cancel\``,
+        `cancel it with \`treasury earn request --request_id ${r.requestId} --cancel\`${ownerRunsIt()}`,
     );
   }
   return r.steps.map((s) => stepOut(s, p, s === offer.send));
@@ -177,7 +178,7 @@ export function nextStep(r: Request, p: VaultProduct, owner: Address, prepared: 
   const later = r.steps.filter((s) => s !== ready && s.state === "waiting");
   return (
     `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. ` +
-    `Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`.` +
+    `Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`${ownerRunsIt()}.` +
     (later.length > 0
       ? ` Step ${later.map((s) => s.stepId).join(", ")} is prepared after that: read the request with \`treasury earn request --request_id ${rid}\` until it is \`ready\`, then send it and submit its hash the same way.`
       : "") +
@@ -191,6 +192,7 @@ export function nextStep(r: Request, p: VaultProduct, owner: Address, prepared: 
  * sends, not precautions (2026-09-13 and 2026-09-14, Base).
  */
 export const SIGNER_RULES = [
+  "Before the first step, check that no signing page or wallet prompt from an earlier request for the same vault is still open. Confirmed as well as this one, it would move the money twice.",
   "Send each step on the chain the envelope's `chainId` names, and on no other: check the signer's network before signing. Sent on a different chain, a step can be mined there without doing anything — the approve or the deposit never happened, and gas was still spent.",
   "Send only a step that is `ready`, one at a time, in order, from the connected wallet. A `waiting` step has nothing to send yet.",
   "Set the nonce explicitly from eth_getTransactionCount(account, \"pending\") immediately before each send. A load-balanced RPC can hand a signing library a stale nonce, and the send is then rejected as \"nonce too low\" (measured 2026-09-14, mainnet.base.org).",

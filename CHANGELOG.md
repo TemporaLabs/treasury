@@ -12,6 +12,11 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   page. A value other than `1`, `0` or nothing refuses every command. See
   [configuration](docs/configuration.md#propose-only).
 
+### Changed
+- **Every command that prepares a deposit or a withdrawal now says that it replaces an earlier one still waiting to be
+  signed**, and to close any earlier signing page or wallet prompt first: a transaction already open there can still be
+  confirmed.
+
 ## [v0.2.1] - 2026-12-24
 
 ### Fixed

@@ -55,3 +55,10 @@ export const DISCLOSURES = {
     fullTerms: "Ask your agent for the full terms at any time.",
   },
 } as const;
+
+/**
+ * What preparing again does, said the same way by every command that starts a request with the Tempora API. The API
+ * cancels the earlier request, but nothing can take back a transaction already open in a wallet.
+ */
+export const REPLACES_EARLIER =
+  "PREPARING AGAIN REPLACES: this cancels an earlier request of the same kind, for the same wallet and the same vault or portfolio, that was still waiting to be signed, even one prepared in another session. What that request already put in front of a wallet can still be confirmed there, and the money could then move twice: have the operator close any earlier signing page or wallet prompt first.";
