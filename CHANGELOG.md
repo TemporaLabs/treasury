@@ -22,8 +22,8 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
 - The connect page is built with **`zod` 4.6.7** (was 3.25.76), past
   [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5), and its Privy version no longer brings the
   older `x402` package.
-- Development only: `vite` 8.4.5, `axios` 1.23.0, `hono` 4.13.28, `es-toolkit` 1.53.1 and `semver` 7.8.6 in the
-  lockfiles.
+- Development only: `vite` 8.4.5, `axios` 1.23.0, `es-toolkit` 1.53.1 and `semver` 7.8.6 in the lockfiles; `hono` is no
+  longer installed.
 
 ### Changed
 - **`@temporalabs/client` 0.2.6**, pinned exactly (v0.2.0 used 0.2.1). Every client call is now named by group
