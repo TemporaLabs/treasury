@@ -82,7 +82,7 @@ describe("an owner call", () => {
     signed.push(m);
     return "0xsig";
   };
-  const positions = (c: Client, t: string) => c.positions({}, { ownerToken: t });
+  const positions = (c: Client, t: string) => c.positions.list({}, { ownerToken: t });
 
   it("signs in when no token is kept, asks for a token good on both doors, keeps it, and reuses it next time", async () => {
     const { client, calls } = stub();

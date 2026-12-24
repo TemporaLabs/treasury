@@ -209,7 +209,7 @@ export function makePublicClient(chainId: SupportedChainId, rpcUrl: string): Rea
   // transport's fetchFn and also retries 429, so the two multiply — measured in review: one
   // persistently rate-limited request made 24 underlying fetch calls, not 6, and took ~62 s instead of
   // the ~15 s this file claimed.
-  // `timeout` is viem's default, named named so the wrapper's deadline above is pinned to it (see above).
+  // `timeout` is viem's default, named so the wrapper's deadline above is pinned to it (see above).
   //
   // 🔴 `ccipRead: false` closes the one path by which this client could contact a host the operator
   // never configured. viem enables CCIP-read by default: a contract that reverts with

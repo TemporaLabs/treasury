@@ -31,7 +31,7 @@ the wallet is the owner's own.
    the future; a lapsed or unreadable date stops the command (`offered` in `src/invest/flow.ts`).
 3. The step is prepared from the checked request: what the page shows is built from the step's own bytes and the
    owner's own numbers, never from the API's words.
-4. The wallet signs or sends it, and the result goes back to the API with `submit`. Withdrawal authorizations that
+4. The wallet signs or sends it, and the result goes back to the API with `requests.steps.submit`. Withdrawal authorizations that
    are ready together are all signed first, then handed back one after another, so the account is never left half
    withdrawn while the owner reads the next one.
 5. With nothing left for the wallet, the request is read again every `INVEST.pollMs` until it ends, or until

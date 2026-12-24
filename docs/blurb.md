@@ -1,7 +1,7 @@
 # Open Agent Treasury (OAT)
 
 **The open-source treasury management system for AI agents.** Built by Tempora Labs. Apache-2.0.
-Current release: **v0.2.1** (November 2026).
+Current release: **v0.2.1** (December 2026).
 
 Open Agent Treasury gives an AI agent a safe way to manage on-chain capital. The agent reads the
 vaults through the Tempora API (on Solana, from the chain itself), works out what it wants to do, and hands back

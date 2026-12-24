@@ -28,7 +28,7 @@ of addresses would only be a second way to be wrong.
 
 ## A request's life
 
-1. **Start.** A prepare command (or `connect`, on the operator's yes) calls `deposit` or `withdraw`. A deposit sends
+1. **Start.** A prepare command (or `connect`, on the operator's yes) calls `deposits.prepare` or `withdrawals.prepare`. A deposit sends
    the terms version and the sha256 the operator accepted; `earn prepare_deposit` refuses a sha256 that is not the one
    the API publishes now, before anything is asked.
 2. **Check.** The whole request is held to the intent. A request that fails is refused, and nothing in it is handed
@@ -38,9 +38,9 @@ of addresses would only be a second way to be wrong.
    out nothing, and `expired`, `failed`, `cancelled` or an action this client does not know stops the flow. A deposit's
    second step is `waiting` until the first is recorded; it has nothing to send yet. An answer with no next action is
    held to the request's and the step's own expiry instead.
-4. **Submit.** The hash goes to the API (`submit`), with the wallet's nonce and sender when known. The API reads the
+4. **Submit.** The hash goes to the API (`requests.steps.submit`), with the wallet's nonce and sender when known. The API reads the
    chain at that hash and records how the step landed.
-5. **Read again.** `status` returns the request; it is checked again before any further step is shown.
+5. **Read again.** `requests.get` returns the request; it is checked again before any further step is shown.
 
 `connect` drives all five on its page. Without `connect`, `earn prepare_*`, `earn submit` and `earn request` are the
 same steps, one command each.

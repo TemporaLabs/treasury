@@ -453,7 +453,7 @@ untouched a few seconds later) is replaced.
 On an EVM chain, the `--ack` run starts the request at the Tempora API and checks every step, as
 `earn prepare_deposit` and `earn prepare_withdraw` do, before the page opens; a request that fails the
 check is cancelled, and nothing opens. The page is handed only a checked step that is `ready`, and
-sends exactly its `to`, `data` and `value`. Each hash goes to the API (`submit`), which reads the
+sends exactly its `to`, `data` and `value`. Each hash goes to the API (`requests.steps.submit`), which reads the
 chain and says how the step landed; the request is then read again until the next step is ready or
 the request settles. A step is never put to the wallet twice: a step the API asks for again after it
 was sent is refused. A hash the page could not hand over is still submitted, by that hash, once. A
