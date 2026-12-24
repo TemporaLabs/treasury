@@ -7,7 +7,7 @@ const p = (o: Record<string, unknown> = {}) => ({ id: "p", kind: "portfolio", st
 
 describe("portfolioTerms", () => {
   it("gives the fee the API lists, then what every portfolio deposit is told", () => {
-    expect(portfolioTerms(p())).toEqual(["Trading fee: 0.30% of each trade.", ...PORTFOLIO_DISCLOSURES]);
+    expect(portfolioTerms(p())).toEqual(["Trading fee: up to 0.30% of each trade.", ...PORTFOLIO_DISCLOSURES]);
   });
 
   it("says a missing fee is not set, and never reads it as no fee; a zero fee is shown as zero", () => {
@@ -20,7 +20,7 @@ describe("portfolioTerms", () => {
 
   it("passes on the portfolio's own terms and warnings, and a status that is not live", () => {
     const t = portfolioTerms(p({ status: "invite-only", warnings: ["Beta."], terms: { swapFeePct: 0.3, platformFeeConfirmed: true, text: "Terms text." } }));
-    expect(t).toEqual(["Trading fee: 0.30% of each trade.", "Terms text.", "This portfolio's status is invite-only, not live.", "Beta.", ...PORTFOLIO_DISCLOSURES]);
+    expect(t).toEqual(["Trading fee: up to 0.30% of each trade.", "Terms text.", "This portfolio's status is invite-only. Any deposit is real money.", "Beta.", ...PORTFOLIO_DISCLOSURES]);
   });
 
   it.each([

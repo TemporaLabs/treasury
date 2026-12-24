@@ -14,10 +14,10 @@ export function portfolioTerms(p: Portfolio): string[] | undefined {
   const { swapFeePct: fee, platformFeeConfirmed, text } = (p.terms as Partial<Portfolio["terms"]> | undefined) ?? {};
   if (!(fee === null || (typeof fee === "number" && Number.isFinite(fee))) || typeof platformFeeConfirmed !== "boolean") return undefined;
   return [
-    fee !== null ? `Trading fee: ${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+    fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
     ...(platformFeeConfirmed ? [] : ["Platform fee: not confirmed yet."]),
     ...(text ? [text] : []),
-    ...(p.status === "live" ? [] : [`This portfolio's status is ${p.status}, not live.`]),
+    ...(p.status === "live" ? [] : [`This portfolio's status is ${p.status}. Any deposit is real money.`]),
     ...(p.warnings ?? []),
     ...PORTFOLIO_DISCLOSURES,
   ];

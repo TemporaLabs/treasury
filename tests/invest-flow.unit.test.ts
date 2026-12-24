@@ -130,7 +130,7 @@ describe("invest deposit", () => {
     });
     const seen: { view: StepView; ask: WalletAsk }[] = [];
     const out = await run(client, wallet(log, signs, seen), "invest_deposit", { product: PRODUCT, amount_usdt: "100" });
-    expect(log).toEqual(["api:products", "page:terms:4", "api:deposit", "wallet:sign_bytes", "api:submit:s1", "wallet:send", "api:submit:s2"]);
+    expect(log).toEqual(["api:products", "page:terms:5", "api:deposit", "wallet:sign_bytes", "api:submit:s1", "wallet:send", "api:submit:s2"]);
     expect(bodies[0]).toEqual({ product: PRODUCT, amount: { kind: "assets", assetId: BNB_USDT_ASSET_ID, raw: RAW_100.toString() }, chain: "eip155:56", token: "USDT" });
     expect(bodies[2]).toEqual({ kind: "transaction", txHash: HASH, wallet: null });
     expect(seen[0]!.ask).toEqual({ kind: "sign_bytes", bytes: ENROL_BYTES });

@@ -47588,7 +47588,8 @@ var DISCLOSURES = {
   }
 };
 var PORTFOLIO_DISCLOSURES = [
-  "Our trading partner trades in your smart account without asking you again. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
+  "Our trading partner trades for your smart account without asking you again. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
+  "Trades also bear market costs, such as the gap between buying and selling prices. These are not fees.",
   "This is not a bank deposit, and there is no deposit insurance. The value of your portfolio is not guaranteed. It can go down."
 ];
 var REPLACES_EARLIER = "PREPARING AGAIN REPLACES: this cancels an earlier request of the same kind, for the same wallet and the same vault or portfolio, that was still waiting to be signed, even one prepared in another session. What that request already put in front of a wallet can still be confirmed there, and the money could then move twice: have the operator close any earlier signing page or wallet prompt first.";
@@ -69434,10 +69435,10 @@ function portfolioTerms(p) {
   const { swapFeePct: fee, platformFeeConfirmed, text: text3 } = p.terms ?? {};
   if (!(fee === null || typeof fee === "number" && Number.isFinite(fee)) || typeof platformFeeConfirmed !== "boolean") return void 0;
   return [
-    fee !== null ? `Trading fee: ${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+    fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${fee.toFixed(2)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
     ...platformFeeConfirmed ? [] : ["Platform fee: not confirmed yet."],
     ...text3 ? [text3] : [],
-    ...p.status === "live" ? [] : [`This portfolio's status is ${p.status}, not live.`],
+    ...p.status === "live" ? [] : [`This portfolio's status is ${p.status}. Any deposit is real money.`],
     ...p.warnings ?? [],
     ...PORTFOLIO_DISCLOSURES
   ];

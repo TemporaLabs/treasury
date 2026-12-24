@@ -140,7 +140,7 @@ describe("invest products", () => {
     expect(out.api).toBe(`https://${HOST}`);
     expect(out.portfolios.map((p: { id: string }) => p.id)).toEqual(["sg-1"]);
     expect(out.portfolios[0].minimum).toEqual({ firstDepositUsd: "100", topUpUsd: "50" });
-    expect(out.portfolios[0].terms[0]).toBe("Trading fee: 0.30% of each trade.");
+    expect(out.portfolios[0].terms[0]).toBe("Trading fee: up to 0.30% of each trade.");
   });
 
   it("reports an API refusal as an error, never as an empty list", async () => {
