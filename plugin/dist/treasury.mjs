@@ -69496,7 +69496,7 @@ function portfolioTerms(p) {
   if (!(text3 === void 0 || typeof text3 === "string") || !isTexts(warnings)) return void 0;
   return [
     fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${pct(fee)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
-    platformFeeConfirmed ? "Platform fee: confirmed, but the Tempora API gives no figure here. Find out what it is before you deposit." : "Platform fee: not confirmed yet.",
+    platformFeeConfirmed ? "Platform fee: confirmed, but its amount is not listed. A deposit is refused until it is." : "Platform fee: not confirmed yet.",
     ...text3 ? [text3] : [],
     ...p.status === "live" ? [] : [`This portfolio's status is ${p.status}. Any deposit is real money.`],
     ...warnings,
@@ -69507,6 +69507,9 @@ function termsToDeposit(p) {
   const terms = portfolioTerms(p);
   if (!terms) throw new Error(`refused: the fee and terms of ${p.id} could not be read from the Tempora API, so nothing is offered to sign. Nothing was signed or sent; try again later`);
   if (p.terms.swapFeePct === null) throw new Error(`refused: the Tempora API lists no trading fee for ${p.id} yet, so nothing is offered to sign. Nothing was signed or sent`);
+  if (p.terms.platformFeeConfirmed) {
+    throw new Error(`refused: the platform fee of ${p.id} is confirmed but its amount is not listed, so nothing is offered to sign. Nothing was signed or sent. Check for a newer version of Treasury`);
+  }
   return terms;
 }
 

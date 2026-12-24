@@ -5,7 +5,7 @@ import { portfolioTerms, termsToDeposit, type Portfolio } from "../src/invest/te
 
 const p = (o: Record<string, unknown> = {}) => ({ id: "p", kind: "portfolio", status: "live", terms: { swapFeePct: 0.3, platformFeeConfirmed: true }, ...o }) as unknown as Portfolio;
 
-const CONFIRMED = "Platform fee: confirmed, but the Tempora API gives no figure here. Find out what it is before you deposit.";
+const CONFIRMED = "Platform fee: confirmed, but its amount is not listed. A deposit is refused until it is.";
 
 describe("portfolioTerms", () => {
   it("gives the fee the API lists, then what every portfolio deposit is told", () => {
@@ -54,6 +54,15 @@ describe("portfolioTerms", () => {
     const none = p({ terms: { swapFeePct: null, platformFeeConfirmed: false } });
     expect(portfolioTerms(none)![0]).toContain("Trading fee: not set yet.");
     expect(() => termsToDeposit(none)).toThrow(/lists no trading fee for p yet, so nothing is offered to sign/);
+  });
+
+  it("refuses a deposit when the platform fee is confirmed without its amount, and still lists the portfolio with that said", () => {
+    expect(portfolioTerms(p())).toContain(CONFIRMED);
+    expect(() => termsToDeposit(p())).toThrow(/^refused: the platform fee of p is confirmed but its amount is not listed, so nothing is offered to sign\. Nothing was signed or sent\. Check for a newer version of Treasury$/);
+  });
+
+  it("offers a deposit while the platform fee is not confirmed, and says so", () => {
+    expect(termsToDeposit(p({ terms: { swapFeePct: 0.3, platformFeeConfirmed: false } })).slice(0, 2)).toEqual(["Trading fee: up to 0.30% of each trade.", "Platform fee: not confirmed yet."]);
   });
 
   it("says what the provider's access is, a trade's path included", () => {
