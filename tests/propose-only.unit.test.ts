@@ -1,3 +1,5 @@
+import { apiHost } from "../src/invest/api.js";
+import { getAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +16,7 @@ const list = JSON.parse(readFileSync(resolve(__dirname, "../registry/propose-onl
   schema: number;
   commands: Record<string, { class: Class; flags: Record<string, Class> }>;
 };
-const OWNER = "0x00000000000000000000000000000000000000Aa";
+const OWNER = "0x00000000000000000000000000000000000000aa";
 const TX = `0x${"11".repeat(32)}`;
 const TOOLS = { ...buildCommands(), ...buildConnectCommands(), ...buildInvestCommands() };
 const words = (tool: string) => [tool.split("_")[0]!, tool.slice(tool.indexOf("_") + 1)];
@@ -110,7 +112,21 @@ describe("with the setting on", () => {
       expect(fetched).not.toHaveBeenCalled();
       const read = await run([skill, "request", "--tx-hash", TX]);
       expect(read.stderr ?? "", skill).not.toContain('"refused"');
+      expect(fetched, skill).toHaveBeenCalled(); // the read went out to the API
+      fetched.mockClear();
     }
+  });
+
+  it("a page refused partway through a read is marked like every other refusal", async () => {
+    connected();
+    const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const [now, end] = [iso(Date.now()), iso(Date.now() + 300_000)];
+    const nonce = "0123456789abcdef0123456789abcdef";
+    const message = ["Tempora sign-in", `Host: ${apiHost()}`, "Client: treasury-cli", `Owner: ${getAddress(OWNER)}`, `Nonce: ${nonce}`, `Issued: ${now}   Expires: ${end}`].join("\n");
+    fetched.mockImplementation(async () => new Response(JSON.stringify({ message, nonce, expiresAt: end }), { status: 200, headers: { "content-type": "application/json" } }));
+    const r = await run(["invest", "request", "--tx-hash", TX]);
+    expect(r.code).toBe(1);
+    expect(JSON.parse(r.stderr!)).toEqual({ refused: "propose_only", command: "invest_request", error: expect.stringMatching(/no page was opened and nothing was signed/) });
   });
 
   it("every other command reaches its own handler", async () => {
@@ -121,6 +137,12 @@ describe("with the setting on", () => {
     const r = await run(["earn", "status"]);
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout!)).toMatchObject({ mode: "health", apiStatus: "unreachable" });
+  });
+
+  it("an answer that names a refused command says the owner runs it with the setting off", async () => {
+    for (const skill of ["earn", "invest"]) expect((await run([skill, "balance"])).stderr, skill).toMatch(/treasury connect wallet.*the owner runs that one, with TREASURY_PROPOSE_ONLY off/);
+    delete process.env["TREASURY_PROPOSE_ONLY"];
+    expect((await run(["invest", "balance"])).stderr).not.toContain("TREASURY_PROPOSE_ONLY");
   });
 
   it("a command or a flag the list does not name is refused, inherited names included", () => {
@@ -135,5 +157,13 @@ describe("with the setting on", () => {
     const h = await serveOnce(flow);
     h.close();
     await h.done;
+  });
+});
+
+describe("preparing again", () => {
+  it("every command that prepares a deposit or a withdrawal (a plan, for each leg) says it replaces an earlier unsigned one, and no other does", () => {
+    const say = Object.entries(TOOLS).filter(([, c]) => /PREPARING AGAIN REPLACES/.test(c.description)).map(([k]) => k).sort();
+    expect(say).toEqual(["connect_deposit", "connect_plan", "connect_withdraw", "earn_prepare_deposit", "earn_prepare_withdraw", "invest_deposit", "invest_withdraw"]);
+    for (const t of say) expect(TOOLS[t as keyof typeof TOOLS]!.description, t).toMatch(/the money could then move twice: have the operator close any earlier signing page or wallet prompt first/);
   });
 });

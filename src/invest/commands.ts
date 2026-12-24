@@ -12,6 +12,8 @@
  * Nothing here signs. Owner calls sign in through the connect page (`api.ts`), and every step the owner's wallet is
  * asked to sign or send is checked first by the client's own checks.
  */
+import { PageRefused } from "../propose-only.js";
+import { REPLACES_EARLIER } from "../disclosures.js";
 import { z } from "zod";
 import type { Client, Request, Result } from "@temporalabs/client";
 import { getAddress, type Address } from "viem";
@@ -34,6 +36,7 @@ const guarded =
     try {
       return await fn(...a);
     } catch (e) {
+      if (e instanceof PageRefused) throw e;
       throw new Error(redactEndpoints(e instanceof Error ? e.message : String(e)));
     }
   };
@@ -169,7 +172,8 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     {
       title: "Deposit USDT into a Smart Growth portfolio",
       description:
-        "Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to the smart account the request names, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in `invest products`. Answers with the request and its state: `completed` once the transfer has landed and been verified by the API. A request still settling is read again with `invest request`. Never repeat a deposit whose transfer was sent: read its request first.",
+        "Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to the smart account the request names, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in `invest products`. Answers with the request and its state: `completed` once the transfer has landed and been verified by the API. A request still settling is read again with `invest request`. Never repeat a deposit whose transfer was sent: read its request first." +
+        ` ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg,
         amount_usdt: z.string().describe('the USDT amount the operator chose, as a plain decimal with at most 6 places, e.g. "100" or "12.5"'),
@@ -196,7 +200,8 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     {
       title: "Withdraw everything from a Smart Growth portfolio",
       description:
-        "Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. `all` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. Every authorization is checked before the wallet sees it: it must debit the smart account the positions name, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with `invest request`.",
+        "Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. `all` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. Every authorization is checked before the wallet sees it: it must debit the smart account the positions name, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with `invest request`." +
+        ` ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg,
         all: z.literal(true).describe("must be true: the whole position is withdrawn"),

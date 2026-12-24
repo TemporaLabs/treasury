@@ -47557,6 +47557,7 @@ var DISCLOSURES = {
     fullTerms: "Ask your agent for the full terms at any time."
   }
 };
+var REPLACES_EARLIER = "PREPARING AGAIN REPLACES: this cancels an earlier request of the same kind, for the same wallet and the same vault or portfolio, that was still waiting to be signed, even one prepared in another session. What that request already put in front of a wallet can still be confirmed there, and the money could then move twice: have the operator close any earlier signing page or wallet prompt first.";
 
 // src/connect/session.ts
 import { chmodSync, closeSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "fs";
@@ -47800,6 +47801,57 @@ async function claimPageLock(ttlMs, { beatMs = LOCK_BEAT_MS, waitMs = 2 * LOCK_B
       if (ours()) rmSync(path, { force: true });
     }
   };
+}
+
+// registry/propose-only.json
+var propose_only_default = {
+  schema: 1,
+  commands: {
+    earn_vaults: { class: "read", flags: {} },
+    earn_terms: { class: "read", flags: { "--vault": "read", "--chain": "read" } },
+    earn_status: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read" } },
+    earn_quote: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read", "--direction": "read" } },
+    earn_prepare_deposit: { class: "prepare", flags: { "--vault": "prepare", "--chain": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--terms_sha256": "prepare", "--receiver": "prepare" } },
+    earn_prepare_withdraw: { class: "prepare", flags: { "--vault": "prepare", "--chain": "prepare", "--receiver": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--all": "prepare", "--shares_exact": "prepare" } },
+    earn_submit: { class: "refused", flags: { "--request_id": "refused", "--step_id": "refused", "--tx_hash": "refused", "--nonce": "refused", "--from": "refused", "--block": "refused" } },
+    earn_request: { class: "read", flags: { "--request_id": "read", "--tx_hash": "read", "--cancel": "refused" } },
+    earn_balance: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read" } },
+    connect_status: { class: "refused", flags: {} },
+    connect_wallet: { class: "refused", flags: { "--chain": "refused" } },
+    connect_disconnect: { class: "refused", flags: {} },
+    connect_deposit: { class: "refused", flags: { "--vault": "refused", "--chain": "refused", "--amount_usdc": "refused", "--receiver": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused" } },
+    connect_withdraw: { class: "refused", flags: { "--vault": "refused", "--chain": "refused", "--receiver": "refused", "--amount_usdc": "refused", "--all": "refused", "--shares_exact": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused" } },
+    connect_plan: { class: "refused", flags: { "--legs": "refused", "--ack": "refused", "--status": "refused", "--run": "refused" } },
+    invest_products: { class: "read", flags: {} },
+    invest_balance: { class: "read", flags: {} },
+    invest_deposit: { class: "refused", flags: { "--product": "refused", "--amount_usdt": "refused" } },
+    invest_withdraw: { class: "refused", flags: { "--product": "refused", "--all": "refused" } },
+    invest_request: { class: "read", flags: { "--request_id": "read", "--tx_hash": "read", "--cancel": "refused" } }
+  }
+};
+
+// src/propose-only.ts
+var COMMANDS = propose_only_default.commands;
+function proposeOnly() {
+  const v = (process.env["TREASURY_PROPOSE_ONLY"] ?? "").trim();
+  if (v === "" || v === "0") return false;
+  if (v === "1") return true;
+  throw new Error("TREASURY_PROPOSE_ONLY must be 1 (on) or 0 (off), or left unset (off). It holds something else, so no command runs until it is fixed");
+}
+var runs = (c) => c === "read" || c === "prepare";
+function proposeOnlyRefusal(tool, flags) {
+  if (!proposeOnly()) return void 0;
+  const why = "TREASURY_PROPOSE_ONLY is on, so Treasury only reads, quotes and prepares unsigned steps. Nothing was opened, sent or changed";
+  const entry = Object.hasOwn(COMMANDS, tool) ? COMMANDS[tool] : void 0;
+  if (!entry || !runs(entry.class)) return `refused: ${tool.replace("_", " ")} does not run: ${why}`;
+  const flag = flags.find((f) => !Object.hasOwn(entry.flags, `--${f}`) || !runs(entry.flags[`--${f}`]));
+  return flag === void 0 ? void 0 : `refused: ${tool.replace("_", " ")} does not take --${flag}: ${why}`;
+}
+var ownerRunsIt = () => proposeOnly() ? " (the owner runs that one, with TREASURY_PROPOSE_ONLY off)" : "";
+var PageRefused = class extends Error {
+};
+function assertPagesAllowed() {
+  if (proposeOnly()) throw new PageRefused("refused: this needs a page for the wallet's owner to sign in or confirm, and TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed");
 }
 
 // node_modules/@temporalabs/client/build/index.js
@@ -53080,7 +53132,7 @@ function failure3(what, r) {
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
   return new Error(`${what}: ${e4.code}: ${e4.message}${retry}${trace}`);
 }
-var notConnected = () => new Error("no wallet is connected \u2014 run `treasury connect wallet` first, and let the operator sign in");
+var notConnected = () => new Error("no wallet is connected \u2014 run `treasury connect wallet` first, and let the operator sign in" + ownerRunsIt());
 async function asOwner(ownerInput, signMessage, call3, deps = {}) {
   const client = deps.client ?? apiClient();
   return withOwner(ownerInput, signMessage, (token) => call3(client, token), { ...deps, client });
@@ -53092,11 +53144,19 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
   const key = tokenKeyFor(owner);
   const host = apiHost();
   const kept = readOwnerToken(key, now() + (deps.minValidMs ?? 0));
+  let refused3;
   const fresh = () => {
     clearOwnerToken(key);
     return signIn(client, {
       owner,
-      signMessage: (message) => signMessage(owner, message),
+      signMessage: async (message) => {
+        try {
+          return await signMessage(owner, message);
+        } catch (e4) {
+          if (e4 instanceof PageRefused) refused3 = e4;
+          throw e4;
+        }
+      },
       // The client goes on only when this returns true; `checkChallenge` throws on anything it refuses.
       check: (message) => {
         checkChallenge(message, { host, owner, now: now() });
@@ -53105,7 +53165,7 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
       audience: "both"
     });
   };
-  return withOwnerRetry(
+  const r = await withOwnerRetry(
     {
       ...kept !== void 0 && { token: kept },
       signIn: fresh,
@@ -53113,6 +53173,8 @@ async function withOwner(ownerInput, signMessage, call3, deps = {}) {
     },
     call3
   );
+  if (refused3) throw refused3;
+  return r;
 }
 
 // src/connect/open.ts
@@ -53139,56 +53201,6 @@ function openBrowser(url2) {
 // src/connect/http.ts
 import http2 from "http";
 import { randomBytes as randomBytes3, timingSafeEqual } from "crypto";
-
-// registry/propose-only.json
-var propose_only_default = {
-  schema: 1,
-  commands: {
-    earn_vaults: { class: "read", flags: {} },
-    earn_terms: { class: "read", flags: { "--vault": "read", "--chain": "read" } },
-    earn_status: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read" } },
-    earn_quote: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read", "--direction": "read" } },
-    earn_prepare_deposit: { class: "prepare", flags: { "--vault": "prepare", "--chain": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--terms_sha256": "prepare", "--receiver": "prepare" } },
-    earn_prepare_withdraw: { class: "prepare", flags: { "--vault": "prepare", "--chain": "prepare", "--receiver": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--all": "prepare", "--shares_exact": "prepare" } },
-    earn_submit: { class: "refused", flags: { "--request_id": "refused", "--step_id": "refused", "--tx_hash": "refused", "--nonce": "refused", "--from": "refused", "--block": "refused" } },
-    earn_request: { class: "read", flags: { "--request_id": "read", "--tx_hash": "read", "--cancel": "refused" } },
-    earn_balance: { class: "read", flags: { "--vault": "read", "--chain": "read", "--account": "read" } },
-    connect_status: { class: "refused", flags: {} },
-    connect_wallet: { class: "refused", flags: { "--chain": "refused" } },
-    connect_disconnect: { class: "refused", flags: {} },
-    connect_deposit: { class: "refused", flags: { "--vault": "refused", "--chain": "refused", "--amount_usdc": "refused", "--receiver": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused" } },
-    connect_withdraw: { class: "refused", flags: { "--vault": "refused", "--chain": "refused", "--receiver": "refused", "--amount_usdc": "refused", "--all": "refused", "--shares_exact": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused" } },
-    connect_plan: { class: "refused", flags: { "--legs": "refused", "--ack": "refused", "--status": "refused", "--run": "refused" } },
-    invest_products: { class: "read", flags: {} },
-    invest_balance: { class: "read", flags: {} },
-    invest_deposit: { class: "refused", flags: { "--product": "refused", "--amount_usdt": "refused" } },
-    invest_withdraw: { class: "refused", flags: { "--product": "refused", "--all": "refused" } },
-    invest_request: { class: "read", flags: { "--request_id": "read", "--tx_hash": "read", "--cancel": "refused" } }
-  }
-};
-
-// src/propose-only.ts
-var COMMANDS = propose_only_default.commands;
-function proposeOnly() {
-  const v = (process.env["TREASURY_PROPOSE_ONLY"] ?? "").trim();
-  if (v === "" || v === "0") return false;
-  if (v === "1") return true;
-  throw new Error("TREASURY_PROPOSE_ONLY must be 1 (on) or 0 (off), or left unset (off). It holds something else, so no command runs until it is fixed");
-}
-var runs = (c) => c === "read" || c === "prepare";
-function proposeOnlyRefusal(tool, flags) {
-  if (!proposeOnly()) return void 0;
-  const why = "TREASURY_PROPOSE_ONLY is on, so Treasury only reads, quotes and prepares unsigned steps. Nothing was opened, sent or changed";
-  const entry = Object.hasOwn(COMMANDS, tool) ? COMMANDS[tool] : void 0;
-  if (!entry || !runs(entry.class)) return `refused: ${tool.replace("_", " ")} does not run: ${why}`;
-  const flag = flags.find((f) => !Object.hasOwn(entry.flags, `--${f}`) || !runs(entry.flags[`--${f}`]));
-  return flag === void 0 ? void 0 : `refused: ${tool.replace("_", " ")} does not take --${flag}: ${why}`;
-}
-function assertPagesAllowed() {
-  if (proposeOnly()) throw new Error("refused: this needs a page for the wallet's owner to sign in or confirm, and TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed");
-}
-
-// src/connect/http.ts
 var MAX_BODY_BYTES = 16 * 1024;
 var LOCK_MARGIN_MS = 6e4;
 var CANCEL_GRACE_MS = 3e4;
@@ -66815,7 +66827,7 @@ function offerOf(r, now) {
       case "hand_back":
         return {
           send: null,
-          why: `Do not send step ${String(next.stepId)} again: it may already have been sent. Hand back the hash of the transaction that carries it with \`treasury earn submit --request_id ${rid} --step_id ${String(next.stepId)} --tx_hash <its hash>\`.`
+          why: `Do not send step ${String(next.stepId)} again: it may already have been sent. Hand back the hash of the transaction that carries it with \`treasury earn submit --request_id ${rid} --step_id ${String(next.stepId)} --tx_hash <its hash>\`${ownerRunsIt()}.`
         };
       case "done":
         return { send: null, why: `Request ${rid} is done: there is nothing more to send for it.` };
@@ -66883,7 +66895,7 @@ function checkedSteps(r, p, intent, offer) {
   const c = checkSteps(r.steps, intent);
   if (!c.ok) {
     throw new Error(
-      `refused${c.step !== null ? ` (step ${c.step + 1} of ${r.steps.length})` : ""}: ${c.reason}. Nothing from request ${r.requestId} is handed out to sign; cancel it with \`treasury earn request --request_id ${r.requestId} --cancel\``
+      `refused${c.step !== null ? ` (step ${c.step + 1} of ${r.steps.length})` : ""}: ${c.reason}. Nothing from request ${r.requestId} is handed out to sign; cancel it with \`treasury earn request --request_id ${r.requestId} --cancel\`${ownerRunsIt()}`
     );
   }
   return r.steps.map((s2) => stepOut(s2, p, s2 === offer.send));
@@ -66897,14 +66909,15 @@ function nextStep(r, p, owner, prepared, offer) {
   if (offer.send === null) return `${offer.why}${untouched}`;
   const ready = offer.send;
   const later = r.steps.filter((s2) => s2 !== ready && s2.state === "waiting");
-  return `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`.` + (later.length > 0 ? ` Step ${later.map((s2) => s2.stepId).join(", ")} is prepared after that: read the request with \`treasury earn request --request_id ${rid}\` until it is \`ready\`, then send it and submit its hash the same way.` : "") + untouched;
+  return `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`${ownerRunsIt()}.` + (later.length > 0 ? ` Step ${later.map((s2) => s2.stepId).join(", ")} is prepared after that: read the request with \`treasury earn request --request_id ${rid}\` until it is \`ready\`, then send it and submit its hash the same way.` : "") + untouched;
 }
 var SIGNER_RULES = [
+  "Before the first step, check that no signing page or wallet prompt from an earlier request for the same vault is still open. Confirmed as well as this one, it would move the money twice.",
   "Send each step on the chain the envelope's `chainId` names, and on no other: check the signer's network before signing. Sent on a different chain, a step can be mined there without doing anything \u2014 the approve or the deposit never happened, and gas was still spent.",
   "Send only a step that is `ready`, one at a time, in order, from the connected wallet. A `waiting` step has nothing to send yet.",
   'Set the nonce explicitly from eth_getTransactionCount(account, "pending") immediately before each send. A load-balanced RPC can hand a signing library a stale nonce, and the send is then rejected as "nonce too low" (measured 2026-09-14, mainnet.base.org).',
   "Wait for each receipt before sending the next step, and poll for it on a provider that serves receipts: a public endpoint may refuse eth_getTransactionReceipt (measured 2026-09-14, publicnode). A failed receipt poll does not mean the transaction failed.",
-  "If a send or receipt poll fails for any reason other than an on-chain revert, read the account's nonce on a DIFFERENT provider before re-sending. A nonce that moved means the transaction was accepted; re-sending it would repeat the deposit or withdrawal. Submit the hash you have with `treasury earn submit` instead."
+  "If a send or receipt poll fails for any reason other than an on-chain revert, read the account's nonce on a DIFFERENT provider before re-sending. A nonce that moved means the transaction was accepted; re-sending it would repeat the deposit or withdrawal. Submit the hash you have with `treasury earn submit` instead (under TREASURY_PROPOSE_ONLY, the owner runs that one with the setting off)."
 ];
 
 // src/earn/commands.ts
@@ -66955,6 +66968,7 @@ var guarded = (fn, o2 = {}) => async (...a) => {
   try {
     return await fn(...a);
   } catch (e4) {
+    if (e4 instanceof PageRefused) throw e4;
     const msg = e4 instanceof Error ? e4.message : String(e4);
     const redacted = redactEndpoints(msg);
     const hint = RPC_FAILURE.test(redacted) && (!o2.api || isSolanaCall(a[0])) ? hintFor(hintChain(a[0])) : void 0;
@@ -67011,7 +67025,7 @@ function buildCommands(deps = {}) {
     const owner = getAddress(s2.account);
     if (account !== void 0 && account.toLowerCase() !== owner.toLowerCase()) {
       throw new Error(
-        `refused: account ${account} is not the connected wallet (${owner}). These reads act only for the connected wallet: leave --account out, or connect that wallet with \`treasury connect wallet\``
+        `refused: account ${account} is not the connected wallet (${owner}). These reads act only for the connected wallet: leave --account out, or connect that wallet with \`treasury connect wallet\`${ownerRunsIt()}`
       );
     }
     return owner;
@@ -67275,7 +67289,7 @@ function buildCommands(deps = {}) {
     "earn_prepare_deposit",
     {
       title: "Prepare an unsigned deposit",
-      description: "Starts a deposit with the Tempora API for the connected wallet and returns its UNSIGNED steps \u2014 on an EVM chain an approve of exactly the amount to the vault, then the deposit, ONE unsigned transaction (`transaction.wire`) on Solana \u2014 inside an envelope with requires_signature: true. Amount is in the vault's asset \u2014 USDC, or USDG on Robinhood Chain; `amount_usdc` keeps its name for every asset. On an EVM chain `terms_sha256` is required: the sha256 `earn terms` showed for the terms the operator accepted; terms that changed since are refused, and must be shown again. Every step is checked before it is returned: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected wallet, both for exactly the amount. The envelope names the `chain` and `chainId` the steps are for: say which chain to the operator, and if they have not chosen one, ask before calling this. NOTHING IS SUBMITTED: send a step that is `ready` from the connected wallet, then `earn submit` its transaction hash; a step that is `waiting` (the deposit, until the approval is submitted) is read again with `earn request`. This tool cannot sign or send, and the deposit has not happened until the steps confirm. Each step with something to send also carries `function` and `args` \u2014 the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` \u2014 so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata.",
+      description: `Starts a deposit with the Tempora API for the connected wallet and returns its UNSIGNED steps \u2014 on an EVM chain an approve of exactly the amount to the vault, then the deposit, ONE unsigned transaction (\`transaction.wire\`) on Solana \u2014 inside an envelope with requires_signature: true. Amount is in the vault's asset \u2014 USDC, or USDG on Robinhood Chain; \`amount_usdc\` keeps its name for every asset. On an EVM chain \`terms_sha256\` is required: the sha256 \`earn terms\` showed for the terms the operator accepted; terms that changed since are refused, and must be shown again. Every step is checked before it is returned: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected wallet, both for exactly the amount. The envelope names the \`chain\` and \`chainId\` the steps are for: say which chain to the operator, and if they have not chosen one, ask before calling this. NOTHING IS SUBMITTED: send a step that is \`ready\` from the connected wallet, then \`earn submit\` its transaction hash; a step that is \`waiting\` (the deposit, until the approval is submitted) is read again with \`earn request\`. This tool cannot sign or send, and the deposit has not happened until the steps confirm. Each step with something to send also carries \`function\` and \`args\` \u2014 the same call \`data\` encodes, decoded, e.g. \`approve(address spender, uint256 value)\` with \`{ spender, value }\` \u2014 so an operator without a CLI signer can fill a block explorer's Write Contract form directly. \`args\` values are RAW contract units, which is what the form takes; \`description\` is the human sentence, read from the calldata. On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: productArg,
         chain,
@@ -67319,7 +67333,7 @@ function buildCommands(deps = {}) {
     "earn_prepare_withdraw",
     {
       title: "Prepare an unsigned withdrawal",
-      description: "Starts a withdrawal with the Tempora API for the connected wallet and returns its UNSIGNED step \u2014 on an EVM chain a withdraw or redeem from the vault, ONE unsigned transaction (`transaction.wire`) on Solana \u2014 inside an envelope with requires_signature: true, which names the `chain` the step is for: a position is withdrawn on the chain it is on, so name the vault (or its chain) and never ask the operator to choose one. On an EVM chain give exactly one of: --amount_usdc (an amount of the vault's asset), --all (a switch: everything, as a redeem of every share), or --shares_exact (a number of shares, copied verbatim from `sharesExact` in `earn balance`; never a rounded number). The step is checked before it is returned: only from the vault, paid to and owned by the connected wallet, for exactly the amount asked. NOTHING IS SUBMITTED: send the step from the connected wallet, then `earn submit` its transaction hash. On Solana, --all goes with --shares_exact, and --receiver must be the account itself. Each step with something to send also carries `function` and `args` \u2014 the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` \u2014 so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata.",
+      description: `Starts a withdrawal with the Tempora API for the connected wallet and returns its UNSIGNED step \u2014 on an EVM chain a withdraw or redeem from the vault, ONE unsigned transaction (\`transaction.wire\`) on Solana \u2014 inside an envelope with requires_signature: true, which names the \`chain\` the step is for: a position is withdrawn on the chain it is on, so name the vault (or its chain) and never ask the operator to choose one. On an EVM chain give exactly one of: --amount_usdc (an amount of the vault's asset), --all (a switch: everything, as a redeem of every share), or --shares_exact (a number of shares, copied verbatim from \`sharesExact\` in \`earn balance\`; never a rounded number). The step is checked before it is returned: only from the vault, paid to and owned by the connected wallet, for exactly the amount asked. NOTHING IS SUBMITTED: send the step from the connected wallet, then \`earn submit\` its transaction hash. On Solana, --all goes with --shares_exact, and --receiver must be the account itself. Each step with something to send also carries \`function\` and \`args\` \u2014 the same call \`data\` encodes, decoded, e.g. \`approve(address spender, uint256 value)\` with \`{ spender, value }\` \u2014 so an operator without a CLI signer can fill a block explorer's Write Contract form directly. \`args\` values are RAW contract units, which is what the form takes; \`description\` is the human sentence, read from the calldata. On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: productArg,
         chain,
@@ -68763,7 +68777,7 @@ function buildConnectCommands(deps = {}) {
     "connect_deposit",
     {
       title: "Deposit through the connected wallet",
-      description: "A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an `ack` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (`verified`: `matched`, `extra_transfer`, `mismatch`, `reverted`, `unverified`). The result names the `requestId`; `earn request` reads it again. Run `earn quote --direction deposit` first. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+      description: `A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns \`needs_acknowledgement\` with an \`acknowledgement\` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an \`ack\` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (\`verified\`: \`matched\`, \`extra_transfer\`, \`mismatch\`, \`reverted\`, \`unverified\`). The result names the \`requestId\`; \`earn request\` reads it again. Run \`earn quote --direction deposit\` first. As a leg of a plan the operator acknowledged with \`connect plan\`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it. On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: { vault: vaultArg, chain: chainArg2, amount_usdc: amountArg2, receiver: receiverArg, ack: ackArg, plan: planCodeArg, leg: legArg }
     },
     async (args) => asText(await depositLeg(args, modeOf(args)))
@@ -68772,7 +68786,7 @@ function buildConnectCommands(deps = {}) {
     "connect_withdraw",
     {
       title: "Withdraw through the connected wallet",
-      description: "A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like `connect deposit`: without --ack it opens NOTHING and returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from `earn balance`) exactly those shares; on Solana --all needs --shares_exact. Run `earn quote --direction withdraw` first. The second run returns the hash with `verified` as the API read it, and the `requestId`. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+      description: `A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like \`connect deposit\`: without --ack it opens NOTHING and returns \`needs_acknowledgement\` with an \`acknowledgement\` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from \`earn balance\`) exactly those shares; on Solana --all needs --shares_exact. Run \`earn quote --direction withdraw\` first. The second run returns the hash with \`verified\` as the API read it, and the \`requestId\`. As a leg of a plan the operator acknowledged with \`connect plan\`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it. On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: vaultArg,
         chain: chainArg2,
@@ -69155,7 +69169,7 @@ function buildConnectCommands(deps = {}) {
     "connect_plan",
     {
       title: "One acknowledgement for several deposits and withdrawals",
-      description: 'For a request that moves money in more than one vault (any mix of deposits and withdrawals, across chains): ONE acknowledgement for the whole plan instead of one per vault. Runs twice, like `connect deposit`. Pass --legs, e.g. "deposit tlCashPlusUSDC2B 25; withdraw tlCashPlusUSDC2C all" (each leg "deposit <vault> <amount>" or "withdraw <vault> <amount|all>"; on an EVM chain "all" withdraws the whole position when the leg runs, on Solana the share balance read now). Without --ack it opens NOTHING: every leg is built and checked as its own run would be, and it returns `needs_acknowledgement` with ONE `acknowledgement` covering every leg, to post to the operator word for word, and an `ack` code. Only after the operator replies yes, run it again with the same --legs and --ack <code>: that records the yes, opens nothing, and returns each leg\'s exact command. Then run `connect plan --run`: one signing page walks every leg in order, EVM and Solana legs alike (a leg can also run on a page of its own, as `connect deposit|withdraw \u2026 --plan <code> --leg <n>`, which is each leg\'s `command`). A leg that does not complete ends the plan. --status (alone) reports the plan\'s legs and their transactions. Each EVM and Solana leg needs that family\'s wallet connected; money lands only in the connected account.',
+      description: `For a request that moves money in more than one vault (any mix of deposits and withdrawals, across chains): ONE acknowledgement for the whole plan instead of one per vault. Runs twice, like \`connect deposit\`. Pass --legs, e.g. "deposit tlCashPlusUSDC2B 25; withdraw tlCashPlusUSDC2C all" (each leg "deposit <vault> <amount>" or "withdraw <vault> <amount|all>"; on an EVM chain "all" withdraws the whole position when the leg runs, on Solana the share balance read now). Without --ack it opens NOTHING: every leg is built and checked as its own run would be, and it returns \`needs_acknowledgement\` with ONE \`acknowledgement\` covering every leg, to post to the operator word for word, and an \`ack\` code. Only after the operator replies yes, run it again with the same --legs and --ack <code>: that records the yes, opens nothing, and returns each leg's exact command. Then run \`connect plan --run\`: one signing page walks every leg in order, EVM and Solana legs alike (a leg can also run on a page of its own, as \`connect deposit|withdraw \u2026 --plan <code> --leg <n>\`, which is each leg's \`command\`). A leg that does not complete ends the plan. --status (alone) reports the plan's legs and their transactions. Each EVM and Solana leg needs that family's wallet connected; money lands only in the connected account. Each leg on an EVM chain starts its own request when it runs. ${REPLACES_EARLIER}`,
       inputSchema: {
         legs: external_exports.string().optional().describe('the plan, in order: legs separated by ";", each "deposit <vault> <amount>" or "withdraw <vault> <amount|all>" \u2014 each vault by its contract address or its ticker, as `earn vaults` lists them; amounts the operator chose'),
         ack: ackArg,
@@ -69402,6 +69416,7 @@ var guarded2 = (fn) => async (...a) => {
   try {
     return await fn(...a);
   } catch (e4) {
+    if (e4 instanceof PageRefused) throw e4;
     throw new Error(redactEndpoints(e4 instanceof Error ? e4.message : String(e4)));
   }
 };
@@ -69501,7 +69516,7 @@ function buildInvestCommands(deps = {}) {
     "invest_deposit",
     {
       title: "Deposit USDT into a Smart Growth portfolio",
-      description: "Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to the smart account the request names, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in `invest products`. Answers with the request and its state: `completed` once the transfer has landed and been verified by the API. A request still settling is read again with `invest request`. Never repeat a deposit whose transfer was sent: read its request first.",
+      description: `Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to the smart account the request names, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in \`invest products\`. Answers with the request and its state: \`completed\` once the transfer has landed and been verified by the API. A request still settling is read again with \`invest request\`. Never repeat a deposit whose transfer was sent: read its request first. ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg2,
         amount_usdt: external_exports.string().describe('the USDT amount the operator chose, as a plain decimal with at most 6 places, e.g. "100" or "12.5"')
@@ -69526,7 +69541,7 @@ function buildInvestCommands(deps = {}) {
     "invest_withdraw",
     {
       title: "Withdraw everything from a Smart Growth portfolio",
-      description: "Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. `all` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. Every authorization is checked before the wallet sees it: it must debit the smart account the positions name, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with `invest request`.",
+      description: `Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. \`all\` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. Every authorization is checked before the wallet sees it: it must debit the smart account the positions name, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with \`invest request\`. ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg2,
         all: external_exports.literal(true).describe("must be true: the whole position is withdrawn")
@@ -69718,9 +69733,10 @@ async function run(argv) {
     return fail(`unknown command ${JSON.stringify(`${skill} ${second}`)}; commands: ${mine.map(([n]) => n.slice(skill.length + 1)).join(", ")}`);
   }
   if (rest[0] === "--help" || rest[0] === "-h") return { stdout: JSON.stringify(describe3(skill, name, command), null, 2), code: 0 };
+  const refused3 = (error62) => ({ stderr: JSON.stringify({ error: error62, refused: "propose_only", command: name }, null, 2), code: 1 });
   const refusal = (flags) => {
     const why = proposeOnlyRefusal(name, flags);
-    return why === void 0 ? void 0 : { stderr: JSON.stringify({ error: why, refused: "propose_only", command: name }, null, 2), code: 1 };
+    return why === void 0 ? void 0 : refused3(why);
   };
   let args;
   try {
@@ -69735,6 +69751,7 @@ async function run(argv) {
   try {
     return { stdout: await command.handler(args), code: 0 };
   } catch (e4) {
+    if (e4 instanceof PageRefused) return refused3(e4.message);
     return fail(e4 instanceof Error ? e4.message : String(e4));
   }
 }
