@@ -25,7 +25,7 @@ import { apiClient, apiUrl, asOwner, failure, notConnected } from "./api.js";
 import { BNB_USDT } from "./chain.js";
 import { checkDeposit, depositBody, INVEST_CHAIN_ID, parseUsdt, prepareDeposit } from "./deposit.js";
 import { drive, ownerWallet, summary, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
-import { checkWithdrawal, holdingOf, listsUsdt, prepareWithdrawal, readIdleUsdt, withIdleUsdt } from "./withdraw.js";
+import { checkWithdrawal, holdingOf, listsUsdt, portfolioIdOf, prepareWithdrawal, readIdleUsdt, withIdleUsdt } from "./withdraw.js";
 
 /** One JSON document, the way every treasury command answers. */
 const text = (v: unknown) => JSON.stringify(v, null, 2);
@@ -222,7 +222,8 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           }
           const r = await call(o, w, c, (cl, token) => cl.withdrawals.prepare({ body: { product, amount: { kind: "all" } } }, { ownerToken: token }));
           if (!r.ok) throw failure("The API did not start the withdrawal", r);
-          return drive(r.body, o, { check: (q) => checkWithdrawal(q, o, h, now()), prepare: (q, s) => prepareWithdrawal(q, s, o, h, product) }, driveDeps(w, c));
+          const id = portfolioIdOf(r.body);
+          return drive(r.body, o, { check: (q) => checkWithdrawal(q, o, h, id, now()), prepare: (q, s) => prepareWithdrawal(q, s, o, h, product) }, driveDeps(w, c));
         },
         settledText,
       );

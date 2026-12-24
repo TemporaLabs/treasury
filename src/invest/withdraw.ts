@@ -96,26 +96,33 @@ export function withIdleUsdt(h: Holding, idleUsd: number | null | undefined, onC
 }
 
 /**
- * The portfolio id the authorizations name. The API's request does not carry it, so it is read from the first
- * authorization, and the check holds every other one to it. The account the signature debits is bound separately,
- * to the positions' smart account.
+ * The portfolio a withdrawal is for, as its request names it when it starts. Every authorization is held to it for the
+ * whole command. A request that names none is refused: nothing is left to hold its authorizations to. One the owner may
+ * already have signed for is never answered with "start a new withdrawal".
  */
-export function portfolioIdOf(r: Request): string | undefined {
-  for (const s of r.steps) {
-    const m = (s as { payload?: { typedData?: { message?: { portfolioId?: unknown } } } }).payload?.typedData?.message;
-    if (typeof m?.portfolioId === "string") return m.portfolioId;
-  }
-  return undefined;
+export function portfolioIdOf(r: Request): string {
+  if (typeof r.portfolioId === "string" && r.portfolioId !== "") return r.portfolioId;
+  const read = `treasury invest request --request_id ${r.requestId}`;
+  const unsigned = r.state === "requires_action" && r.steps.every((s) => s.state === "ready" || s.state === "waiting");
+  throw new Error(
+    `refused: request ${r.requestId} names no portfolio to check its authorizations against. ` +
+      (unsigned
+        ? `Nothing was signed: cancel it with \`${read} --cancel\`, then start a new withdrawal`
+        : `Part of it may already be signed. Do not start another withdrawal: check this one with \`${read}\``),
+  );
 }
 
-export function checkWithdrawal(r: Request, owner: Address, h: Holding, now: number) {
+export function checkWithdrawal(r: Request, owner: Address, h: Holding, portfolioId: string, now: number) {
   if (typeof r.smartAccount === "string" && r.smartAccount.toLowerCase() !== h.smartAccount.toLowerCase()) {
     return { ok: false as const, step: null, reason: `the request debits ${r.smartAccount}, not the smart account ${h.smartAccount} your positions name` };
+  }
+  if (r.portfolioId !== undefined && r.portfolioId !== portfolioId) {
+    return { ok: false as const, step: null, reason: "the request names another portfolio than when it started" };
   }
   return checkPortfolioWithdrawal(r.steps, {
     owner,
     smartAccount: h.smartAccount,
-    portfolioId: portfolioIdOf(r) ?? "",
+    portfolioId,
     chain: INVEST_CHAIN_ID,
     settlementAssetId: BNB_USDT_ASSET_ID,
     amount: { kind: "all" },

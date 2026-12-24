@@ -16,6 +16,8 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
 - **Every command that prepares a deposit or a withdrawal now says that it replaces an earlier one still waiting to be
   signed**, and to close any earlier signing page or wallet prompt first: a transaction already open there can still be
   confirmed.
+- **`invest withdraw` checks every authorization against the portfolio its request names**, from the first answer to the
+  last, and refuses a request that names none.
 
 ## [v0.2.1] - 2026-12-24
 

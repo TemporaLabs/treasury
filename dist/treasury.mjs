@@ -69358,20 +69358,24 @@ function withIdleUsdt(h, idleUsd, onChain) {
   return { ...h, holdings: { ...h.holdings, [BNB_USDT_ASSET_ID]: onChain.toString() }, decimals: { ...h.decimals, [BNB_USDT_ASSET_ID.toLowerCase()]: BNB_USDT.decimals } };
 }
 function portfolioIdOf(r) {
-  for (const s2 of r.steps) {
-    const m = s2.payload?.typedData?.message;
-    if (typeof m?.portfolioId === "string") return m.portfolioId;
-  }
-  return void 0;
+  if (typeof r.portfolioId === "string" && r.portfolioId !== "") return r.portfolioId;
+  const read = `treasury invest request --request_id ${r.requestId}`;
+  const unsigned = r.state === "requires_action" && r.steps.every((s2) => s2.state === "ready" || s2.state === "waiting");
+  throw new Error(
+    `refused: request ${r.requestId} names no portfolio to check its authorizations against. ` + (unsigned ? `Nothing was signed: cancel it with \`${read} --cancel\`, then start a new withdrawal` : `Part of it may already be signed. Do not start another withdrawal: check this one with \`${read}\``)
+  );
 }
-function checkWithdrawal(r, owner, h, now) {
+function checkWithdrawal(r, owner, h, portfolioId, now) {
   if (typeof r.smartAccount === "string" && r.smartAccount.toLowerCase() !== h.smartAccount.toLowerCase()) {
     return { ok: false, step: null, reason: `the request debits ${r.smartAccount}, not the smart account ${h.smartAccount} your positions name` };
+  }
+  if (r.portfolioId !== void 0 && r.portfolioId !== portfolioId) {
+    return { ok: false, step: null, reason: "the request names another portfolio than when it started" };
   }
   return checkPortfolioWithdrawal(r.steps, {
     owner,
     smartAccount: h.smartAccount,
-    portfolioId: portfolioIdOf(r) ?? "",
+    portfolioId,
     chain: INVEST_CHAIN_ID,
     settlementAssetId: BNB_USDT_ASSET_ID,
     amount: { kind: "all" },
@@ -69561,7 +69565,8 @@ function buildInvestCommands(deps = {}) {
           }
           const r = await call3(o2, w, c, (cl, token) => cl.withdrawals.prepare({ body: { product, amount: { kind: "all" } } }, { ownerToken: token }));
           if (!r.ok) throw failure3("The API did not start the withdrawal", r);
-          return drive(r.body, o2, { check: (q) => checkWithdrawal(q, o2, h, now()), prepare: (q, s2) => prepareWithdrawal(q, s2, o2, h, product) }, driveDeps(w, c));
+          const id = portfolioIdOf(r.body);
+          return drive(r.body, o2, { check: (q) => checkWithdrawal(q, o2, h, id, now()), prepare: (q, s2) => prepareWithdrawal(q, s2, o2, h, product) }, driveDeps(w, c));
         },
         settledText
       );
