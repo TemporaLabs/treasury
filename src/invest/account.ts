@@ -74,20 +74,24 @@ export async function readAccount(account: Address): Promise<OnChain> {
   return { deployed: true, rootValidator, owner };
 }
 
-const STOP = "Nothing was sent or authorized";
+/** What a refusal can truthfully say has happened. A withdrawal is checked before anything of it is signed. */
+const NOTHING_DONE = "Nothing was sent or authorized";
+/** A deposit's check comes after the enrolment, which the owner may just have signed. */
+const noTransfer = (enrolled: boolean) =>
+  enrolled ? "No USDT was sent. You did sign the enrolment just now: it opens your account with the portfolio provider and moves no money" : "No USDT was sent";
 
-async function onChain(account: Address, read: typeof readAccount): Promise<OnChain> {
+async function onChain(account: Address, read: typeof readAccount, done: string): Promise<OnChain> {
   try {
     return await read(account);
   } catch {
-    throw new Error(`refused: the owner of smart account ${account} could not be read from ${BNB_INFO.name}. ${STOP}; try again later`);
+    throw new Error(`refused: the owner of smart account ${account} could not be read from ${BNB_INFO.name}. ${done}. Try again later`);
   }
 }
 
-function assertOwnedNow(owner: Address, account: Address, c: OnChain): void {
+function assertOwnedNow(owner: Address, account: Address, c: OnChain, done: string): void {
   if (!c.deployed) return;
   if (c.rootValidator.toLowerCase() !== ROOT_VALIDATOR.toLowerCase() || getAddress(c.owner) !== getAddress(owner)) {
-    throw new Error(`refused: ${BNB_INFO.name} does not show the connected wallet ${owner} as the owner of smart account ${account}. ${STOP}`);
+    throw new Error(`refused: ${BNB_INFO.name} does not show the connected wallet ${owner} as the owner of smart account ${account}. ${done}`);
   }
 }
 
@@ -96,14 +100,15 @@ function assertOwnedNow(owner: Address, account: Address, c: OnChain): void {
  * Before a deposit's transfer: the account must be one made for this owner and, if it is on chain, still theirs. Both are
  * needed: the owner read alone would be the word of whatever contract sits at the address.
  */
-export async function assertMayReceive(owner: Address, account: Address, read: typeof readAccount = readAccount): Promise<void> {
+export async function assertMayReceive(owner: Address, account: Address, o: { requestId: string; enrolled: boolean; read?: typeof readAccount | undefined }): Promise<void> {
+  const done = `${noTransfer(o.enrolled)} (request ${o.requestId})`;
   if ((await accountNumber(owner, account)) === undefined) {
     throw new Error(
-      `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${STOP}, and nothing is wrong with your wallet. ` +
-        "If this account already holds your money, you can still withdraw it with `treasury invest withdraw`",
+      `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${done}. Nothing is wrong with your wallet. ` +
+        "If this account already holds your money, you may be able to withdraw it with `treasury invest withdraw`",
     );
   }
-  assertOwnedNow(owner, account, await onChain(account, read));
+  assertOwnedNow(owner, account, await onChain(account, o.read ?? readAccount, done), done);
 }
 
 /**
@@ -112,9 +117,9 @@ export async function assertMayReceive(owner: Address, account: Address, read: t
  * owner to read, so it must be one made for this owner.
  */
 export async function assertMayWithdraw(owner: Address, account: Address, read: typeof readAccount = readAccount): Promise<void> {
-  const c = await onChain(account, read);
-  if (c.deployed) assertOwnedNow(owner, account, c);
+  const c = await onChain(account, read, NOTHING_DONE);
+  if (c.deployed) assertOwnedNow(owner, account, c, NOTHING_DONE);
   else if ((await accountNumber(owner, account)) === undefined) {
-    throw new Error(`refused: smart account ${account} is not on ${BNB_INFO.name} yet, and Treasury could not verify that it was made for your wallet ${owner}. ${STOP}, and nothing is wrong with your wallet`);
+    throw new Error(`refused: smart account ${account} is not on ${BNB_INFO.name} yet, and Treasury could not verify that it was made for your wallet ${owner}. ${NOTHING_DONE}, and nothing is wrong with your wallet`);
   }
 }

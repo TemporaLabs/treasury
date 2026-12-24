@@ -69397,33 +69397,35 @@ async function readAccount(account) {
   ]);
   return { deployed: true, rootValidator, owner };
 }
-var STOP = "Nothing was sent or authorized";
-async function onChain(account, read) {
+var NOTHING_DONE = "Nothing was sent or authorized";
+var noTransfer = (enrolled) => enrolled ? "No USDT was sent. You did sign the enrolment just now: it opens your account with the portfolio provider and moves no money" : "No USDT was sent";
+async function onChain(account, read, done) {
   try {
     return await read(account);
   } catch {
-    throw new Error(`refused: the owner of smart account ${account} could not be read from ${BNB_INFO.name}. ${STOP}; try again later`);
+    throw new Error(`refused: the owner of smart account ${account} could not be read from ${BNB_INFO.name}. ${done}. Try again later`);
   }
 }
-function assertOwnedNow(owner, account, c) {
+function assertOwnedNow(owner, account, c, done) {
   if (!c.deployed) return;
   if (c.rootValidator.toLowerCase() !== ROOT_VALIDATOR.toLowerCase() || getAddress(c.owner) !== getAddress(owner)) {
-    throw new Error(`refused: ${BNB_INFO.name} does not show the connected wallet ${owner} as the owner of smart account ${account}. ${STOP}`);
+    throw new Error(`refused: ${BNB_INFO.name} does not show the connected wallet ${owner} as the owner of smart account ${account}. ${done}`);
   }
 }
-async function assertMayReceive(owner, account, read = readAccount) {
+async function assertMayReceive(owner, account, o2) {
+  const done = `${noTransfer(o2.enrolled)} (request ${o2.requestId})`;
   if (await accountNumber(owner, account) === void 0) {
     throw new Error(
-      `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${STOP}, and nothing is wrong with your wallet. If this account already holds your money, you can still withdraw it with \`treasury invest withdraw\``
+      `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${done}. Nothing is wrong with your wallet. If this account already holds your money, you may be able to withdraw it with \`treasury invest withdraw\``
     );
   }
-  assertOwnedNow(owner, account, await onChain(account, read));
+  assertOwnedNow(owner, account, await onChain(account, o2.read ?? readAccount, done), done);
 }
 async function assertMayWithdraw(owner, account, read = readAccount) {
-  const c = await onChain(account, read);
-  if (c.deployed) assertOwnedNow(owner, account, c);
+  const c = await onChain(account, read, NOTHING_DONE);
+  if (c.deployed) assertOwnedNow(owner, account, c, NOTHING_DONE);
   else if (await accountNumber(owner, account) === void 0) {
-    throw new Error(`refused: smart account ${account} is not on ${BNB_INFO.name} yet, and Treasury could not verify that it was made for your wallet ${owner}. ${STOP}, and nothing is wrong with your wallet`);
+    throw new Error(`refused: smart account ${account} is not on ${BNB_INFO.name} yet, and Treasury could not verify that it was made for your wallet ${owner}. ${NOTHING_DONE}, and nothing is wrong with your wallet`);
   }
 }
 
@@ -69669,9 +69671,11 @@ function buildInvestCommands(deps = {}) {
           w.showTerms(termsToDeposit(await portfolio(c, product)));
           const r = await call3(o2, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure3("The API did not start the deposit", r);
+          let enrolled = false;
           const prepare = async (q, s2) => {
             const p = prepareDeposit(q, s2, raw, product);
-            if (p.ask.kind === "send") await assertMayReceive(o2, getAddress(q.smartAccount), deps.readAccount);
+            if (p.ask.kind === "send") await assertMayReceive(o2, getAddress(q.smartAccount), { requestId: q.requestId, enrolled, read: deps.readAccount });
+            else enrolled = true;
             return p;
           };
           return drive(r.body, o2, { check: (q) => checkDeposit(q, raw), prepare }, driveDeps(w, c));
