@@ -7,9 +7,8 @@
  * the USDT contract pinned here (never one the API names), for exactly the amount asked, and pays the smart account the
  * request names, with no value attached. The enrolment signature is 32 bytes and nothing else.
  *
- * What this cannot check: the smart account itself is the API's word (it is opened by the enrolment, and only the
- * portfolio provider knows it). The transfer still pays exactly that account, and the API verifies on chain that it
- * left the owner's wallet for it.
+ * The check here holds the transfer to the smart account the request names. That the account is the owner's is checked
+ * in `account.ts`, right before the wallet is asked to send.
  */
 import { checkPortfolioDeposit, type Request } from "@temporalabs/client";
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem";

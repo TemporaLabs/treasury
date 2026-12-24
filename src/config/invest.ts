@@ -27,4 +27,9 @@ export const INVEST = {
   pollMs: 5_000,
   /** The most steps one command will put to the wallet; a request asking for more is refused, never followed. */
   maxSteps: 12,
+  /**
+   * How many of an owner's smart accounts are searched for the one the API names (`src/invest/account.ts`). A search
+   * that finds nothing takes a few seconds, and an account past the last number cannot be sent a deposit from here.
+   */
+  accountsSearched: 100_000,
 } as const;

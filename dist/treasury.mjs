@@ -838,6 +838,28 @@ var init_structs = __esm({
   }
 });
 
+// node_modules/abitype/dist/esm/human-readable/parseAbi.js
+function parseAbi(signatures) {
+  const structs = parseStructs(signatures);
+  const abi = [];
+  const length2 = signatures.length;
+  for (let i = 0; i < length2; i++) {
+    const signature = signatures[i];
+    if (isStructSignature(signature))
+      continue;
+    abi.push(parseSignature(signature, structs));
+  }
+  return abi;
+}
+var init_parseAbi = __esm({
+  "node_modules/abitype/dist/esm/human-readable/parseAbi.js"() {
+    "use strict";
+    init_signatures();
+    init_structs();
+    init_utils();
+  }
+});
+
 // node_modules/abitype/dist/esm/human-readable/parseAbiItem.js
 function parseAbiItem(signature) {
   let abiItem;
@@ -874,6 +896,7 @@ var init_exports = __esm({
     "use strict";
     init_formatAbiItem();
     init_formatAbiParameters();
+    init_parseAbi();
     init_parseAbiItem();
   }
 });
@@ -42355,6 +42378,9 @@ function redactEndpoints(s2) {
   ).replace(/\b(x-api-key|api[-_]?key|authorization)\b\s*[:=]\s*.*/gi, "$1: <redacted>").replace(/^\s*(URL|Request body|Raw Call Arguments):.*$/gim, "").replace(/\n{2,}/g, "\n");
 }
 
+// node_modules/viem/_esm/index.js
+init_exports();
+
 // node_modules/viem/_esm/clients/createClient.js
 init_parseAccount();
 init_uid();
@@ -45493,9 +45519,13 @@ function http(url2, config2 = {}) {
 
 // node_modules/viem/_esm/index.js
 init_abis();
+init_address3();
 init_decodeFunctionData();
+init_encodeFunctionData();
 init_getAddress();
 init_isAddress();
+init_concat();
+init_toBytes();
 init_toHex();
 init_keccak256();
 init_verifyMessage();
@@ -53018,7 +53048,12 @@ var INVEST = {
   /** How often a request is read while it settles. */
   pollMs: 5e3,
   /** The most steps one command will put to the wallet; a request asking for more is refused, never followed. */
-  maxSteps: 12
+  maxSteps: 12,
+  /**
+   * How many of an owner's smart accounts are searched for the one the API names (`src/invest/account.ts`). A search
+   * that finds nothing takes a few seconds, and an account past the last number cannot be sent a deposit from here.
+   */
+  accountsSearched: 1e5
 };
 
 // src/invest/challenge.ts
@@ -53627,7 +53662,7 @@ async function drive(first, owner, o2, deps) {
       if (acted.length + group.length > INVEST.maxSteps) throw new Error(`refused: request ${request.requestId} asks for more than ${INVEST.maxSteps} steps`);
       const given = [];
       for (const step of group) {
-        const { view: view2, ask } = o2.prepare(request, step);
+        const { view: view2, ask } = await o2.prepare(request, step);
         const answer = await deps.wallet.ask(view2, ask).catch((e4) => {
           const why = e4 instanceof Error ? e4.message : String(e4);
           throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: read it with \`treasury invest request\` before trying again` : why);
@@ -69312,6 +69347,80 @@ function prepareDeposit(r, s2, raw, product) {
   };
 }
 
+// src/invest/account.ts
+var FACTORY = "0xaac5D4240AF87249B3f71BC8E4A2cae074A3E419";
+var PROXY_INIT_CODE_HASH = "0x85d96aa1c9a65886d094915d76ccae85f14027a02c1647dde659f869460f03e6";
+var OWNER_VALIDATOR = "0x5C97aA67Ba578E3c54ec5942A7563Ea9130E4f5F";
+var ROOT_VALIDATOR = concat(["0x01", OWNER_VALIDATOR]);
+var ACCOUNT_ABI = parseAbi([
+  "function initialize(bytes21 rootValidator, address hook, bytes validatorData, bytes hookData, bytes[] initConfig)",
+  "function rootValidator() view returns (bytes21)"
+]);
+var VALIDATOR_ABI = parseAbi(["function ecdsaValidatorStorage(address account) view returns (address owner)"]);
+var YIELD_EVERY = 2e3;
+var SAY_AT = 1e4;
+var saySearching = (account) => void process.stderr.write(`Checking that smart account ${account} is yours. This can take a few seconds.
+`);
+async function accountNumber(owner, account, say = saySearching) {
+  const setup = hexToBytes(encodeFunctionData({ abi: ACCOUNT_ABI, functionName: "initialize", args: [ROOT_VALIDATOR, zeroAddress, owner, "0x", []] }));
+  const salted = new Uint8Array(setup.length + 32);
+  salted.set(setup);
+  const number4 = new DataView(salted.buffer);
+  const create2 = new Uint8Array(85);
+  create2[0] = 255;
+  create2.set(hexToBytes(FACTORY), 1);
+  create2.set(hexToBytes(PROXY_INIT_CODE_HASH), 53);
+  const wanted = hexToBytes(account);
+  for (let i = 0; i < INVEST.accountsSearched; i++) {
+    if (i === SAY_AT) say(account);
+    if (i > 0 && i % YIELD_EVERY === 0) await new Promise((r) => setImmediate(r));
+    number4.setUint32(salted.length - 4, i);
+    create2.set(keccak256(salted, "bytes"), 21);
+    const hash4 = keccak256(create2, "bytes");
+    if (wanted.every((b, k) => b === hash4[12 + k])) return i;
+  }
+  return void 0;
+}
+async function readAccount(account) {
+  const client = createPublicClient({ chain: bsc, ccipRead: false, transport: http(BNB_INFO.publicRpc, { retryCount: 1, timeout: 15e3 }) });
+  const code = await client.getCode({ address: account });
+  if (code === void 0 || code === "0x") return { deployed: false };
+  const [rootValidator, owner] = await Promise.all([
+    client.readContract({ address: account, abi: ACCOUNT_ABI, functionName: "rootValidator" }),
+    client.readContract({ address: OWNER_VALIDATOR, abi: VALIDATOR_ABI, functionName: "ecdsaValidatorStorage", args: [account] })
+  ]);
+  return { deployed: true, rootValidator, owner };
+}
+var STOP = "Nothing was sent or authorized";
+async function onChain(account, read) {
+  try {
+    return await read(account);
+  } catch {
+    throw new Error(`refused: the owner of smart account ${account} could not be read from ${BNB_INFO.name}. ${STOP}; try again later`);
+  }
+}
+function assertOwnedNow(owner, account, c) {
+  if (!c.deployed) return;
+  if (c.rootValidator.toLowerCase() !== ROOT_VALIDATOR.toLowerCase() || getAddress(c.owner) !== getAddress(owner)) {
+    throw new Error(`refused: ${BNB_INFO.name} does not show the connected wallet ${owner} as the owner of smart account ${account}. ${STOP}`);
+  }
+}
+async function assertMayReceive(owner, account, read = readAccount) {
+  if (await accountNumber(owner, account) === void 0) {
+    throw new Error(
+      `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${STOP}, and nothing is wrong with your wallet. If this account already holds your money, you can still withdraw it with \`treasury invest withdraw\``
+    );
+  }
+  assertOwnedNow(owner, account, await onChain(account, read));
+}
+async function assertMayWithdraw(owner, account, read = readAccount) {
+  const c = await onChain(account, read);
+  if (c.deployed) assertOwnedNow(owner, account, c);
+  else if (await accountNumber(owner, account) === void 0) {
+    throw new Error(`refused: smart account ${account} is not on ${BNB_INFO.name} yet, and Treasury could not verify that it was made for your wallet ${owner}. ${STOP}, and nothing is wrong with your wallet`);
+  }
+}
+
 // src/invest/withdraw.ts
 var DOMAIN_TYPE = [
   { name: "name", type: "string" },
@@ -69348,14 +69457,14 @@ async function readIdleUsdt(account) {
 var listsUsdt = (h) => Object.keys(h.holdings).some((k) => k.toLowerCase() === BNB_USDT_ASSET_ID.toLowerCase());
 var IDLE_TOLERANCE_USD = 0.01;
 var IDLE_TOLERANCE_FRACTION = 0.01;
-function withIdleUsdt(h, idleUsd, onChain) {
+function withIdleUsdt(h, idleUsd, onChain2) {
   if (listsUsdt(h)) return h;
-  if (typeof idleUsd !== "number" || !Number.isFinite(idleUsd) || !(idleUsd > 0) || onChain === 0n) return h;
-  const chainUsd = Number(formatUnits(onChain, BNB_USDT.decimals));
+  if (typeof idleUsd !== "number" || !Number.isFinite(idleUsd) || !(idleUsd > 0) || onChain2 === 0n) return h;
+  const chainUsd = Number(formatUnits(onChain2, BNB_USDT.decimals));
   if (Math.abs(chainUsd - idleUsd) > Math.max(IDLE_TOLERANCE_USD, idleUsd * IDLE_TOLERANCE_FRACTION)) {
     throw new Error(`refused: the API shows ${idleUsd} idle USDT in the smart account but the chain holds ${chainUsd}; nothing was signed or sent`);
   }
-  return { ...h, holdings: { ...h.holdings, [BNB_USDT_ASSET_ID]: onChain.toString() }, decimals: { ...h.decimals, [BNB_USDT_ASSET_ID.toLowerCase()]: BNB_USDT.decimals } };
+  return { ...h, holdings: { ...h.holdings, [BNB_USDT_ASSET_ID]: onChain2.toString() }, decimals: { ...h.decimals, [BNB_USDT_ASSET_ID.toLowerCase()]: BNB_USDT.decimals } };
 }
 function portfolioIdOf(r) {
   if (typeof r.portfolioId === "string" && r.portfolioId !== "") return r.portfolioId;
@@ -69520,7 +69629,7 @@ function buildInvestCommands(deps = {}) {
     "invest_deposit",
     {
       title: "Deposit USDT into a Smart Growth portfolio",
-      description: `Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to the smart account the request names, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in \`invest products\`. Answers with the request and its state: \`completed\` once the transfer has landed and been verified by the API. A request still settling is read again with \`invest request\`. Never repeat a deposit whose transfer was sent: read its request first. ${REPLACES_EARLIER}`,
+      description: `Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in \`invest products\`. Answers with the request and its state: \`completed\` once the transfer has landed and been verified by the API. A request still settling is read again with \`invest request\`. Never repeat a deposit whose transfer was sent: read its request first. ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg2,
         amount_usdt: external_exports.string().describe('the USDT amount the operator chose, as a plain decimal with at most 6 places, e.g. "100" or "12.5"')
@@ -69534,7 +69643,12 @@ function buildInvestCommands(deps = {}) {
           await portfolio(c, product);
           const r = await call3(o2, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure3("The API did not start the deposit", r);
-          return drive(r.body, o2, { check: (q) => checkDeposit(q, raw), prepare: (q, s2) => prepareDeposit(q, s2, raw, product) }, driveDeps(w, c));
+          const prepare = async (q, s2) => {
+            const p = prepareDeposit(q, s2, raw, product);
+            if (p.ask.kind === "send") await assertMayReceive(o2, getAddress(q.smartAccount), deps.readAccount);
+            return p;
+          };
+          return drive(r.body, o2, { check: (q) => checkDeposit(q, raw), prepare }, driveDeps(w, c));
         },
         settledText
       );
@@ -69545,7 +69659,7 @@ function buildInvestCommands(deps = {}) {
     "invest_withdraw",
     {
       title: "Withdraw everything from a Smart Growth portfolio",
-      description: `Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. \`all\` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. Every authorization is checked before the wallet sees it: it must debit the smart account the positions name, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with \`invest request\`. ${REPLACES_EARLIER}`,
+      description: `Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. \`all\` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. The smart account the positions name must be the connected wallet's. Every authorization is checked before the wallet sees it: it must debit that account, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with \`invest request\`. ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg2,
         all: external_exports.literal(true).describe("must be true: the whole position is withdrawn")
@@ -69559,6 +69673,7 @@ function buildInvestCommands(deps = {}) {
           const pos = await call3(o2, w, c, (cl, token) => cl.positions.list({}, { ownerToken: token }));
           if (!pos.ok) throw failure3("The positions could not be read", pos);
           let h = holdingOf(pos.body.positions, product);
+          await assertMayWithdraw(o2, h.smartAccount, deps.readAccount);
           if (!listsUsdt(h)) {
             const idleUsd = pos.body.positions.find((x) => x.product === product && x.kind === "portfolio")?.idleUsd;
             if (typeof idleUsd === "number" && Number.isFinite(idleUsd) && idleUsd > 0) h = withIdleUsdt(h, idleUsd, await (deps.readUsdt ?? readIdleUsdt)(h.smartAccount));
