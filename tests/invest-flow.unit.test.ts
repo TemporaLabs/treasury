@@ -372,6 +372,19 @@ describe("the smart account's owner", () => {
   }, 60_000);
 });
 
+describe("a transfer the API gave no answer about", () => {
+  it("says it may be recorded, and only ever not to send it again", async () => {
+    readAccount = async () => ({ deployed: false });
+    const client = api([], {
+      deposit: () => request({ smartAccount: ACCOUNT, steps: [transfer()] as never }),
+      submit: () => ({ ok: false, status: 0, error: { code: "network_error", message: "The requests.steps.submit call got no answer. It may have gone through: check before you send it again.", outcome: "unknown" } }),
+    });
+    const e = (await run(client, wallet([], signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x)) as Error;
+    expect(e.message).toMatch(/was sent from your wallet .*, but the API did not confirm that it recorded it: network_error: .* got no answer\. The API may still have received this call\. Do not send it again\. Check the transaction on BNB Chain/);
+    expect(e.message).not.toContain("before you send it again");
+  });
+});
+
 describe("a first deposit refused after the enrolment was signed", () => {
   it.each([
     ["the chain cannot be read", ACCOUNT, async () => { throw new Error("503"); }],

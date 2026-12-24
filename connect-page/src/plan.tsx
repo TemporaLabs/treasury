@@ -274,7 +274,7 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
     }
     if (rejected(e)) {
       setLocal({ leg: leg.leg, phase: "declined" });
-      throw Object.assign(new Error("You declined it in your wallet. Nothing was sent."), { idle: true });
+      throw Object.assign(new Error("You declined this step in your wallet, so it was not sent."), { idle: true });
     }
     if (stage === "send") {
       await reject(`not confirmed sent: the wallet returned an error without a transaction hash; it may or may not have been sent: ${text}`);

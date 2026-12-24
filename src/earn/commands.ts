@@ -47,10 +47,10 @@ import { formatUnits, type Address } from "viem";
 import type { Client, Product, Request, Result, WithdrawBody } from "@temporalabs/client";
 import type { McpClient } from "@temporalabs/client/mcp";
 import { readSession } from "../connect/session.js";
-import { apiClient, apiUrl, failure, notConnected, withOwner } from "../invest/api.js";
+import { apiClient, apiUrl, failure, notConnected, notRecorded, withOwner } from "../invest/api.js";
 import { ownerWallet, type OwnerWallet, type WalletDeps } from "../invest/flow.js";
 import { EARN } from "../config/earn.js";
-import { assetsAmount, chainOf, knownChain, mcpClient, registryVaultOf, unlistedNote, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, type VaultProduct } from "./api.js";
+import { assetsAmount, chainOf, knownChain, mcpClient, registryVaultOf, unlistedNote, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, warningsOf, type VaultProduct } from "./api.js";
 import { ownerRunsIt, PageRefused } from "../propose-only.js";
 import { checkedSteps, depositIntent, intentOf, nextStep, offerOf, SIGNER_RULES, uncheckedSteps, withdrawIntent, type Offer, type WithdrawAmount } from "./request.js";
 import { parseAmount } from "../units.js";
@@ -173,7 +173,7 @@ const text = (v: unknown, chainId: SupportedChainId | "solana" = defaultChainId(
  * it, and a disclosure repeated where it does not apply is what teaches a reader to skip the one
  * that does. That absence is asserted too.
  */
-const commitsMoney = (vault: Pick<VaultEntry, "warning"> | Pick<Product, "warnings">) => ("warnings" in vault ? { warnings: vault.warnings } : { warning: vault.warning });
+const commitsMoney = (vault: Pick<VaultEntry, "warning"> | Pick<Product, "warnings">) => ("warnings" in vault ? { warnings: warningsOf(vault) } : { warning: vault.warning });
 
 /**
  * Every handler runs inside this. The CLI prints a thrown error's `.message` to the caller verbatim,
@@ -444,7 +444,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
             shareDecimals: p.vault.shareDecimals,
             termsVersion: p.vaultTerms?.version ?? null,
             fees: p.vaultFees ?? null,
-            warnings: p.warnings,
+            warnings: warningsOf(p),
             links: p.vaultLinks ?? null,
           })),
           ...solana.map((v) => ({ vault: v.symbol, ticker: v.symbol, ...solanaVaultRow(v) })),
@@ -748,7 +748,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           const r = await call((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure(`The API did not record transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message}. ` +
+              `${failure(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message.replace(/\.$/, "")}. ` +
                 `Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``,
             );
           }

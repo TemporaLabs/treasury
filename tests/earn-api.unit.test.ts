@@ -234,6 +234,15 @@ describe("earn vaults", () => {
     expect(depositable).not.toContain(ARB_VAULT);
   });
 
+  it.each([["none", []], ["only blanks", [" "]]])("a vault the API lists with %s of its own is still shown as a test vault, there and before a deposit", async (_n, warnings) => {
+    const log: Log = [];
+    const bare = vault(BASE_ID, 8453, BASE_VAULT, { warnings });
+    const over = { products: () => ({ products: [bare] }), product: () => bare, deposit: () => req({ steps: [approveStep(), waitingStep("s2", "s1")] }) };
+    const said = [DISCLOSURES.items[0]];
+    expect((await run(log, mcp(log, over), "earn_vaults", {})).vaults[0].warnings).toEqual(said);
+    expect((await run(log, mcp(log, over), "earn_prepare_deposit", { amount_usdc: "25", terms_sha256: TERMS_SHA })).warnings).toEqual(said);
+  });
+
   it("shows no product id anywhere: not as a field, not as a value", async () => {
     const log: Log = [];
     const raw = await commands(log, mcp(log))["earn_vaults"]!.handler({} as never);

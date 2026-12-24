@@ -53161,11 +53161,14 @@ function apiUrl() {
 var apiHost = () => new URL(apiUrl()).host;
 var apiClient = () => createClient2({ baseUrl: apiUrl(), timeoutMs: INVEST.apiTimeoutMs });
 var tokenKeyFor = (owner) => ({ host: apiHost(), clientId: CHALLENGE_CLIENT, owner, audience: "both" });
+var MAY_HAVE_GONE_THROUGH2 = / It may have gone through: check before you send it again\.$/;
+var apiSays = (e4) => `${e4.code}: ${e4.message.replace(MAY_HAVE_GONE_THROUGH2, " The API may still have received this call.")}`;
+var notRecorded = (r) => r.error.outcome === "unknown" ? "did not confirm that it recorded" : "did not record";
 function failure3(what, r) {
   const e4 = r.error;
   const retry = r.retryAfter !== void 0 ? ` Try again in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
-  return new Error(`${what}: ${e4.code}: ${e4.message}${retry}${trace}`);
+  return new Error(`${what}: ${apiSays(e4)}${retry}${trace}`);
 }
 var notConnected = () => new Error("no wallet is connected \u2014 run `treasury connect wallet` first, and let the operator sign in" + ownerRunsIt());
 async function asOwner(ownerInput, signMessage, call3, deps = {}) {
@@ -53681,7 +53684,7 @@ async function drive(first, owner, o2, deps) {
         if (!r2.ok) {
           if (kind === "send") {
             throw new Error(
-              `the transfer was sent from your wallet (transaction ${value}), but the API did not record it: ${r2.error.code}: ${r2.error.message}. Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`
+              `the transfer was sent from your wallet (transaction ${value}), but the API ${notRecorded(r2)} it: ${apiSays(r2.error).replace(/\.$/, "")}. Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`
             );
           }
           const again = r2.error.code === "request_expired" ? " The request expired before it was signed: run the command again." : "";
@@ -66302,9 +66305,9 @@ var local2 = (method, code, message) => ({
   message,
   outcome: method === "POST" ? "unknown" : "failed"
 });
-var MAY_HAVE_GONE_THROUGH2 = " It may have gone through: check before you send it again.";
+var MAY_HAVE_GONE_THROUGH3 = " It may have gone through: check before you send it again.";
 var MOVES_NOTHING2 = ["quotes.create", "signIn.challenge", "signIn.verify", "signIn.revoke"];
-var lost2 = (method, name, code, message) => local2(method, code, method === "POST" && !MOVES_NOTHING2.includes(name) ? message + MAY_HAVE_GONE_THROUGH2 : message);
+var lost2 = (method, name, code, message) => local2(method, code, method === "POST" && !MOVES_NOTHING2.includes(name) ? message + MAY_HAVE_GONE_THROUGH3 : message);
 var headersSafe2 = (headers) => Object.values(headers).every(headerSafe2);
 var unwritableBody2 = (name) => ({
   code: "network_error",
@@ -66713,6 +66716,10 @@ function knownChain(chain, withSolana = false) {
   return id;
 }
 var VAULT_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+var warningsOf = (p) => {
+  const said = (p.warnings ?? []).filter((w) => w.trim() !== "");
+  return said.length > 0 ? said : [DISCLOSURES.items[0]];
+};
 var tickerOf = (p) => p.vault.shareSymbol;
 var shortAddress = (address3) => `${address3.slice(0, 6)}\u2026${address3.slice(-4)}`;
 function vaultNamed(p) {
@@ -67063,7 +67070,7 @@ ${hint}` : JSON.stringify({ ...v, setup_required: hint }, null, 2);
   }
   return body;
 };
-var commitsMoney = (vault) => "warnings" in vault ? { warnings: vault.warnings } : { warning: vault.warning };
+var commitsMoney = (vault) => "warnings" in vault ? { warnings: warningsOf(vault) } : { warning: vault.warning };
 var guarded = (fn, o2 = {}) => async (...a) => {
   try {
     return await fn(...a);
@@ -67243,7 +67250,7 @@ function buildCommands(deps = {}) {
             shareDecimals: p.vault.shareDecimals,
             termsVersion: p.vaultTerms?.version ?? null,
             fees: p.vaultFees ?? null,
-            warnings: p.warnings,
+            warnings: warningsOf(p),
             links: p.vaultLinks ?? null
           })),
           ...solana.map((v) => ({ vault: v.symbol, ticker: v.symbol, ...solanaVaultRow(v) }))
@@ -67512,7 +67519,7 @@ function buildCommands(deps = {}) {
           const r = await call3((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure3(`The API did not record transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message}. Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``
+              `${failure3(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message.replace(/\.$/, "")}. Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``
             );
           }
           try {
@@ -68165,8 +68172,7 @@ function vaultLeg(p, owner, ask) {
     chainId,
     vault: { symbol: pageSymbol(p), name: p.name, address: p.vault.vaultAddress, explorer: p.vaultLinks?.explorer ?? "" },
     receiver: owner,
-    // The API's warnings; with none, the client's own first disclosure, so the operator is always told it is a test vault.
-    warning: operatorWarning(p.warnings.join(" ").trim() || DISCLOSURES.items[0], ask.action),
+    warning: operatorWarning(warningsOf(p).join(" "), ask.action),
     // A vault the API gates by an allowlist takes deposits only from accounts admitted to it: said before a deposit.
     disclosures: ask.action === "deposit" ? [...DISCLOSURES.plain.deposit, ...p.gates?.includes("allowlist") ? [DISCLOSURES.plain.gatedDeposit] : [], ...DISCLOSURES.plain.always] : [...DISCLOSURES.plain.always],
     ...terms ? { terms } : {}
@@ -68284,7 +68290,7 @@ async function startVaultCore(leg, session, deps, deadline) {
       request = r.body;
       return void 0;
     }
-    return `the transaction was sent from your wallet (${hash4}), but the API did not record it: ${r.error.code}: ${r.error.message}. Do not send it again: check it on ${CHAIN_INFO[leg.chainId].name}, then hand the hash to the API with \`treasury earn submit --request_id ${rid} --step_id ${stepId} --tx_hash ${hash4}\` and read the request with ${read}`;
+    return `the transaction was sent from your wallet (${hash4}), but the API ${notRecorded(r)} it: ${apiSays(r.error).replace(/\.$/, "")}. Do not send it again: check it on ${CHAIN_INFO[leg.chainId].name}, then hand the hash to the API with \`treasury earn submit --request_id ${rid} --step_id ${stepId} --tx_hash ${hash4}\` and read the request with ${read}`;
   };
   const refresh = async () => {
     const r = await deps.call((m, ownerToken) => m.requests.get({ path: { requestId: rid } }, { ownerToken }));

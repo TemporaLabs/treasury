@@ -87,7 +87,7 @@ export interface StandIn {
   /** Bends every request the API returns (a test's way to make one fail the check, or re-issue a step). */
   bend?: (r: Request, event: "start" | "submit" | "status") => Request;
   /** Refuses the next submit with this error. */
-  refuseSubmit?: { code: string; message: string };
+  refuseSubmit?: { code: string; message: string; outcome?: string };
 }
 
 /** `unlisted`: tickers the API neither lists nor answers a product read for, though it still prepares their requests. */
@@ -200,7 +200,7 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
         if (s.refuseSubmit) {
           const e = s.refuseSubmit;
           s.refuseSubmit = undefined;
-          return { ok: false, status: 409, error: { ...e, outcome: "refused" } };
+          return { ok: false, status: 409, error: { outcome: "refused", ...e } };
         }
         land(r, input.path.stepId, input.body.txHash);
         return out(r, "submit");

@@ -31,12 +31,24 @@ export const apiClient = (): Client => createClient({ baseUrl: apiUrl(), timeout
  */
 export const tokenKeyFor = (owner: Address): TokenKey => ({ host: apiHost(), clientId: CHALLENGE_CLIENT, owner, audience: "both" });
 
+/** What the client adds when a call that may move money got no answer. "It" there is the call, never a transaction. */
+const MAY_HAVE_GONE_THROUGH = / It may have gone through: check before you send it again\.$/;
+
+/**
+ * The API's error as the operator reads it. The client's own line about sending "it" again is put as what it is about,
+ * the call: next to a transaction that was sent, it could be read as leave to send the transaction again.
+ */
+export const apiSays = (e: { code: string; message: string }): string => `${e.code}: ${e.message.replace(MAY_HAVE_GONE_THROUGH, " The API may still have received this call.")}`;
+
+/** What is known of a hash handed to the API and not taken: with no answer, the API may have recorded it. */
+export const notRecorded = (r: Extract<Result<unknown>, { ok: false }>): string => (r.error.outcome === "unknown" ? "did not confirm that it recorded" : "did not record");
+
 /** Why a call to the API did not answer as asked, as one line for the operator. Never contains a token. */
 export function failure(what: string, r: Extract<Result<unknown>, { ok: false }>): Error {
   const e = r.error;
   const retry = r.retryAfter !== undefined ? ` Try again in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
-  return new Error(`${what}: ${e.code}: ${e.message}${retry}${trace}`);
+  return new Error(`${what}: ${apiSays(e)}${retry}${trace}`);
 }
 
 /** The refusal for an owner call with no wallet connected: the connected wallet is the only owner either command acts for. */

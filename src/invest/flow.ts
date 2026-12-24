@@ -13,7 +13,7 @@ import type { Client, Request, Result } from "@temporalabs/client";
 import { getAddress, type Address, type Hex } from "viem";
 import { INVEST } from "../config/invest.js";
 import { openBrowser } from "../connect/open.js";
-import { asOwner, failure, type MessageSigner } from "./api.js";
+import { apiSays, asOwner, failure, notRecorded, type MessageSigner } from "./api.js";
 import { checkChallenge } from "./challenge.js";
 import { openInvestPage, type Answer, type InvestPage, type StepView, type WalletAsk } from "./page.js";
 import { apiHost } from "./api.js";
@@ -223,7 +223,7 @@ export async function drive(
         if (!r.ok) {
           if (kind === "send") {
             throw new Error(
-              `the transfer was sent from your wallet (transaction ${value}), but the API did not record it: ${r.error.code}: ${r.error.message}. ` +
+              `the transfer was sent from your wallet (transaction ${value}), but the API ${notRecorded(r)} it: ${apiSays(r.error).replace(/\.$/, "")}. ` +
                 `Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`,
             );
           }
