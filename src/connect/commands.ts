@@ -559,8 +559,8 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
    * before; or, on an EVM chain, a vault the Tempora API lists, picked by its contract address or its ticker.
    */
   const solanaNamed = (vault: string | undefined, chain: string | undefined) => chain === "solana" || (vault !== undefined && listSolanaVaults().some((v) => v.symbol === vault));
-  const apiProduct = (m: McpClient, vault: string | undefined, chain: string | undefined): Promise<VaultProduct> =>
-    vaultProduct(m, vault, chain, listSolanaVaults().length > 0);
+  const apiProduct = (m: McpClient, vault: string | undefined, chain: string | undefined, exit: boolean): Promise<VaultProduct> =>
+    vaultProduct(m, vault, chain, listSolanaVaults().length > 0, exit);
 
   /**
    * The owner's calls to the API for one run: the sign-in page opens only if the API needs a sign-in, and only before
@@ -636,7 +636,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
    */
   const confirmVault = async (ask: VaultAsk, vault: string | undefined, chain: string | undefined, session: Session, receiver: Address, mode: Mode): Promise<string | Described> => {
     const owner = getAddress(session.account);
-    const leg = vaultLeg(await apiProduct(deps.mcp ?? mcpClient(), vault, chain), owner, ask);
+    const leg = vaultLeg(await apiProduct(deps.mcp ?? mcpClient(), vault, chain, ask.action === "withdraw"), owner, ask);
     if (mode.kind === "describe") return { digest: leg.digest, summary: leg.summary };
     if (mode.kind === "plan") {
       const plan = readPlan();
@@ -821,7 +821,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
         chain = "solana";
         asset = target.vault.asset;
       } else {
-        const p = await vaultProduct(deps.mcp ?? mcpClient(), l.vault, undefined, listSolanaVaults().length > 0);
+        const p = await vaultProduct(deps.mcp ?? mcpClient(), l.vault, undefined, listSolanaVaults().length > 0, l.action === "withdraw");
         symbol = p.vault.vaultAddress;
         chain = chainOf(p).chain ?? p.vault.chain;
         asset = { symbol: p.tokens[0] ?? "the vault's asset", decimals: p.vault.assetDecimals };
@@ -902,7 +902,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     if (!a) throw new Error(`refused: leg ${leg.leg} was recorded without its arguments (a plan made by an older version); make the plan again with \`connect plan --legs\``);
     const owner = getAddress(session.account);
     if (!isAddress(a.receiver) || getAddress(a.receiver) !== owner) throw new Error(`refused: leg ${leg.leg} pays ${a.receiver}, which is not the connected account ${owner}`);
-    const p = listedVault(listed, a.vault, leg.chain, listSolanaVaults().length > 0);
+    const p = listedVault(listed, a.vault, leg.chain, listSolanaVaults().length > 0, leg.action === "withdraw");
     return vaultLeg(p, owner, { action: leg.action, amount_usdc: a.amount_usdc, all: a.all, shares_exact: a.shares_exact });
   };
 

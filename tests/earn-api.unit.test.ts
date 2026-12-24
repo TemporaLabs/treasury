@@ -305,9 +305,9 @@ describe("which vault a call is about", () => {
   it("a chain whose default the API does not list is refused, never served by another vault on it", async () => {
     const log: Log = [];
     await expect(fails(log, mcp(log), "earn_status", { chain: "ethereum" })).rejects.toThrow(
-      new RegExp(`default vault on ethereum \\(${EARN.defaultVaultAddressByChain.ethereum}\\) is not listed by the Tempora API`),
+      /^refused: the Tempora API does not list tlCashPlusUSDC2E now: .* takes no deposits/,
     );
-    await expect(fails(log, mcp(log), "earn_status", { chain: "robinhood" })).rejects.toThrow(/default vault on robinhood .* not listed/);
+    await expect(fails(log, mcp(log), "earn_status", { chain: "robinhood" })).rejects.toThrow(/^refused: the Tempora API does not list tlCashPlusUSDG2D now/);
   });
 
   it("a default the API answers with a vault on another chain is refused, named or not", async () => {
@@ -327,8 +327,8 @@ describe("which vault a call is about", () => {
     expect(err).toMatch(new RegExp(`the Tempora API knows no vault "${unknown}"`));
     expect(err).toContain(`tlCashPlusUSDC2B (base), tlCashPlusUSDC2 (base), tlCashPlusUSDC2C (arbitrum), pubUSDC (ethereum)`);
     expect(await refusal(log, { vault: unknown, chain: "base" })).toMatch(/the vaults the Tempora API lists on base: tlCashPlusUSDC2B, tlCashPlusUSDC2$/);
-    // A ticker for a vault the API does not list: refused the same way.
-    expect(await refusal(log, { vault: "tlCashPlusUSDC2E" })).toMatch(/the Tempora API knows no vault "tlCashPlusUSDC2E"/);
+    // A ticker of the registry's for a vault the API does not list: refused, with the way out of it.
+    expect(await refusal(log, { vault: "tlCashPlusUSDC2E" })).toMatch(/the Tempora API does not list tlCashPlusUSDC2E now: .*A withdrawal is still possible/);
     for (const id of PRODUCT_IDS) expect(err).not.toContain(id);
   });
 

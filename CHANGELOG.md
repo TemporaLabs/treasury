@@ -12,6 +12,11 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   page. A value other than `1`, `0` or nothing refuses every command. See
   [configuration](docs/configuration.md#propose-only).
 
+### Fixed
+- **A withdrawal no longer needs its vault to be listed.** When the Tempora API does not list a vault this client knows, because
+  it is parked or its status could not be read, `earn quote --direction withdraw`, `earn prepare_withdraw`, `connect withdraw`
+  and a plan's withdraw leg still work, with every check unchanged, and say so. Deposits stay refused.
+
 ### Changed
 - **Every command that prepares a deposit or a withdrawal now says that it replaces an earlier one still waiting to be
   signed**, and to close any earlier signing page or wallet prompt first: a transaction already open there can still be

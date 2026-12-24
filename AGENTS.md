@@ -36,7 +36,8 @@ connect` and, for Smart Growth portfolios through the same API, `treasury invest
    endpoint for earn's reads and requests, its HTTP routes for the owner's sign-in and for invest, and only through
    `@temporalabs/client` (`src/earn/api.ts`, `src/invest/api.ts`). Treasury names a vault on an EVM chain only by its
    contract address or its ticker, both passed to the API as given, and keeps only each chain's default vault address (`src/config/earn.ts`):
-   the address picks the vault the API lists, and a deposit reaches that vault.
+   the address picks the vault the API lists, and a deposit reaches that vault. One exception, for a withdrawal only: a vault the API does not list
+   now is taken from the registry's own row, so a holder can still leave it.
    Nothing the API says about a step is trusted; each is checked against the API's own record of the vault, which
    catches a wrong step but cannot catch a wrong record. On Solana the client has the registry's vault row and an RPC
    endpoint, nothing else.

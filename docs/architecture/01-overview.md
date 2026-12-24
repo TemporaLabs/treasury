@@ -84,7 +84,8 @@ authority: the Solana `readVault` refuses a row the contract disagrees with.
 Tempora API's word. A `--vault` goes to the API as typed; Treasury keeps only each chain's default address, which
 names the default to the API; a vault's ticker is the API's `shareSymbol`. What it checks
 is every step against that record and
-against what the operator asked for, before a wallet sees the step: a wrong step is caught, a wrong record is not.
+against what the operator asked for, before a wallet sees the step: a wrong step is caught, a wrong record is not. A withdrawal
+from a vault the API does not list now is checked against the registry's own row instead.
 
 **A refusal is not a failure, and a failed read is not a verdict.** An API that cannot be reached is a health
 verdict (`apiStatus: "unreachable"`), a share balance it could not read is `unknown`, never 0, and on Solana a

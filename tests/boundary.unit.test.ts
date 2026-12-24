@@ -159,6 +159,7 @@ const BUILTINS_ALLOWED_PER_FILE: Record<string, string[]> = {
   "tests/invest-page.unit.test.ts": ["os", "net"], //       a temporary session directory; a free local port per test
   "tests/invest-flow.unit.test.ts": ["os"], //               a temporary session directory per test
   "tests/earn-api.unit.test.ts": ["os"], //                  a temporary session directory per test
+  "tests/earn-unlisted.unit.test.ts": ["os", "net"], //     a temporary session directory; a free local port per test
   "tests/propose-only.unit.test.ts": ["os"], //              a temporary session directory per test
   "tests/setup/offline.ts": ["os"], //                       an empty connect directory for every test
   "tests/fork-solana.test.ts": ["child_process", "os"], //  spawns surfpool in a temporary directory; the key is generated per run

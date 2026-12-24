@@ -197,7 +197,9 @@ Labs service is in the request path**: the API lists the vaults, reads positions
 and withdrawal, and records each step. Treasury names these vaults only by their contract addresses, and keeps only
 each chain's default vault address (`src/config/earn.ts`): the address picks the vault the API lists, and a deposit
 reaches that vault. Nothing the API says about a step is
-trusted. What protects this path:
+trusted. One exception, for a withdrawal only: when the API answers that it knows no such vault, a vault in the registry this
+client ships (`registry/vaults.json`) is withdrawn from by that row's contract, chain, asset and decimals, with every check
+below unchanged. What protects this path:
 
 - **The terms are the API's, checked here.** A vault's terms text is hashed locally (SHA-256 of its UTF-8 bytes) and
   refused when it does not match the sha256 the API sent with it. A deposit is prepared only for the sha256 the

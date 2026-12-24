@@ -57,9 +57,10 @@ A vault is on one chain. Every tool that takes `vault` also takes `chain`: `"bas
 
 | `vault` | `chain` | resolves to |
 |---|---|---|
-| omitted | omitted | the default chain's default vault (Base) — refused if the API does not list it |
-| omitted | given | that chain's default vault — refused if the API does not list it |
+| omitted | omitted | the default chain's default vault (Base) — refused if the API does not list it, except for a withdrawal (below) |
+| omitted | given | that chain's default vault — refused if the API does not list it, except for a withdrawal (below) |
 | given | omitted | that vault, on the chain it is on |
+| given, not listed by the API now | either | for a withdrawal (`earn quote --direction withdraw`, `earn prepare_withdraw`, `connect withdraw`, a plan's withdraw leg): that vault, from the registry this client ships, with a `note` or warning saying it is not listed. Anything else is refused, and the refusal names the withdrawal commands |
 | given | given | that vault — **refused** if it is on a different chain; the error names the chain the vault is on and the vaults on the chain that was asked for |
 
 An unknown chain name is refused, with the list of chains that have a vault, before anything is
