@@ -143,10 +143,10 @@ export const PUBLIC_RPC: Record<SupportedChainId, string> = {
  * honouring `Retry-After` when present and otherwise backing off from 500 ms, with the sleeps capped at
  * `RATE_LIMIT_WAIT_MS` in total whatever the headers say.
  *
- * The transport's deadline (`RPC_TIMEOUT_MS`, viem's own 10 s) wraps this whole loop and is enforced by
- * ABORT: viem only reports its `TimeoutError` when the fetch throws an abort error, and resolves a value
- * returned after the abort as-is. So the sleep races the abort signal, and on abort the LAST 429 is
- * handed back — the caller then sees the provider's 429, never "The request took too long to respond".
+ * The transport's deadline (`RPC_TIMEOUT_MS`, viem's own 10 s) wraps this whole loop, and viem reports its
+ * `TimeoutError` the moment it passes, whatever the fetch returns afterwards (viem 2.58.15; 2.58.4 still
+ * took a value returned after the abort). So a wait ends `DEADLINE_MARGIN_MS` before the deadline and the
+ * LAST 429 is handed back — the caller then sees the provider's 429, never "The request took too long to respond".
  * Measured 2026-09-17 before this: a keyed provider at its monthly cap answered 429 in 77 ms, the loop
  * slept through the deadline, and a whole live tier read as "the RPC is slow" when the key was out of
  * quota. The deadline itself is NOT raised: a host that accepts and never answers must still fail at
@@ -163,6 +163,8 @@ export const PUBLIC_RPC: Record<SupportedChainId, string> = {
 export const RATE_LIMIT_WAIT_MS = 15_500;
 /** The transport's whole-call deadline — viem's default, set explicitly because the wrapper's design depends on it. */
 export const RPC_TIMEOUT_MS = 10_000;
+/** How long before the transport's deadline a wait gives up, so the 429 reaches viem before viem's own timer fires. */
+const DEADLINE_MARGIN_MS = 75;
 /** Measured 2026-09-17 on a keyed provider at its cap: `Monthly capacity limit exceeded. … billing …`. */
 const QUOTA_EXHAUSTED = /\b(monthly|daily) capacity limit exceeded\b/i;
 
@@ -172,23 +174,32 @@ export function makeRateLimitedFetch(
 ): typeof fetch {
   return async (input, init) => {
     const signal = init?.signal ?? null;
-    const aborted = new Promise<void>((r) => {
+    let outOfTime = signal?.aborted ?? false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Only a call with a signal has a deadline: viem passes one whenever its timeout is on.
+    const deadline = new Promise<void>((r) => {
       if (!signal) return;
-      if (signal.aborted) r();
-      else signal.addEventListener("abort", () => r(), { once: true });
+      const stop = () => { outOfTime = true; r(); };
+      if (outOfTime) return r();
+      signal.addEventListener("abort", stop, { once: true });
+      timer = setTimeout(stop, RPC_TIMEOUT_MS - DEADLINE_MARGIN_MS);
     });
     let waited = 0;
-    for (let attempt = 0; ; attempt++) {
-      const res = await base(input, init);
-      if (res.status !== 429 || attempt >= 5 || waited >= RATE_LIMIT_WAIT_MS) return res;
-      // Read a COPY of the body: the caller (viem) still needs the original to report the provider's message.
-      if (QUOTA_EXHAUSTED.test(await res.clone().text().catch(() => ""))) return res;
-      const after = Number(res.headers.get("retry-after"));
-      const want = Number.isFinite(after) && after > 0 ? Math.min(after, 10) * 1000 : 500 * 2 ** attempt;
-      const ms = Math.min(want, RATE_LIMIT_WAIT_MS - waited);
-      waited += ms;
-      await Promise.race([sleep(ms), aborted]);
-      if (signal?.aborted) return res; // the deadline passed while waiting: report the 429, not a timeout
+    try {
+      for (let attempt = 0; ; attempt++) {
+        const res = await base(input, init);
+        if (res.status !== 429 || attempt >= 5 || waited >= RATE_LIMIT_WAIT_MS) return res;
+        // Read a COPY of the body: the caller (viem) still needs the original to report the provider's message.
+        if (QUOTA_EXHAUSTED.test(await res.clone().text().catch(() => ""))) return res;
+        const after = Number(res.headers.get("retry-after"));
+        const want = Number.isFinite(after) && after > 0 ? Math.min(after, 10) * 1000 : 500 * 2 ** attempt;
+        const ms = Math.min(want, RATE_LIMIT_WAIT_MS - waited);
+        waited += ms;
+        await Promise.race([sleep(ms), deadline]);
+        if (outOfTime) return res; // the deadline is here: report the 429, not a timeout
+      }
+    } finally {
+      clearTimeout(timer);
     }
   };
 }
@@ -198,7 +209,7 @@ export function makePublicClient(chainId: SupportedChainId, rpcUrl: string): Rea
   // transport's fetchFn and also retries 429, so the two multiply — measured in review: one
   // persistently rate-limited request made 24 underlying fetch calls, not 6, and took ~62 s instead of
   // the ~15 s this file claimed.
-  // `timeout` is viem's default, named so the wrapper's abort-race above is pinned to it (see above).
+  // `timeout` is viem's default, named named so the wrapper's deadline above is pinned to it (see above).
   //
   // 🔴 `ccipRead: false` closes the one path by which this client could contact a host the operator
   // never configured. viem enables CCIP-read by default: a contract that reverts with

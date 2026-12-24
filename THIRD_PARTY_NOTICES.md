@@ -37,8 +37,8 @@ by hand.
 | `@solana/transactions` | 8.6.0 | MIT |
 | `@temporalabs/client` | 0.2.6 | Apache-2.0 |
 | `abitype` | 1.2.3 | MIT |
-| `ox` | 0.14.67 | MIT |
-| `viem` | 2.58.4 | MIT |
+| `ox` | 0.16.9 | MIT |
+| `viem` | 2.58.15 | MIT |
 | `zod` | 4.6.7 | MIT |
 
 ## @noble/curves 1.9.1 (MIT)
@@ -888,7 +888,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## ox 0.14.67 (MIT)
+## ox 0.16.9 (MIT)
 
 ```text
 MIT License
@@ -914,7 +914,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## viem 2.58.4 (MIT)
+## viem 2.58.15 (MIT)
 
 ```text
 MIT License

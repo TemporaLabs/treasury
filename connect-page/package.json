@@ -9,27 +9,33 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@fontsource-variable/inter": "5.3.0",
-    "@fontsource/ibm-plex-mono": "5.3.0",
-    "@privy-io/react-auth": "3.51.4",
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@privy-io/react-auth": "3.53.0",
     "@solana-program/memo": "0.10.0",
-    "@types/react": "^19.0.0",
+    "@solana-program/system": "0.10.0",
+    "@solana-program/token": "0.9.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",
     "date-fns": "^4.1.0",
     "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "7.0.2",
-    "viem": "2.58.4"
+    "viem": "2.58.15"
   },
   "overrides": {
-    "ws@^8.0.0": "8.22.0",
+    "ws@^8.0.0": "8.23.1",
     "uuid": "11.1.1",
     "decode-uri-component": "0.5.1",
     "es-toolkit": "1.53.1",
+    "semver@^7.0.0": "7.8.6",
+    "@reown/appkit-wallet": {
+      "zod": "4.6.7"
+    },
     "@solana/kit": {
-      "typescript": "$typescript"
+      "typescript": "7.0.2"
     }
   },
-  "//": "date-fns is pinned only to satisfy @base-ui/react's optional peer; without it npm hoists the v2 copy another package needs and `npm ci` then rejects its own lockfile. The page does not import it. The overrides lift ws (8.x), uuid, decode-uri-component and es-toolkit past their advisories; none of the four is in the built page, so they change only this lockfile. The @solana/kit override lets the copy the wallet library brings in (5.x, whose optional peer range is typescript ^5) accept the TypeScript the page is checked with; that peer is used only for types."
+  "//": "@solana-program/system and @solana-program/token are optional peers the wallet library's Solana code imports, so the page's build needs them installed. date-fns is pinned only to satisfy @base-ui/react's optional peer; without it npm hoists the v2 copy another package needs and `npm ci` then rejects its own lockfile. The page does not import it. The overrides lift ws (8.x), uuid, decode-uri-component, es-toolkit, semver and @reown/appkit-wallet's zod past their advisories; none of those copies is in the built page, so they change only this lockfile. The @solana/kit override lets the copy the wallet library brings in (5.x, whose optional peer range is typescript ^5) accept the TypeScript the page is checked with; that peer is used only for types."
 }
