@@ -11,6 +11,7 @@ import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { getAddress, isAddress } from "viem";
 import { claimPageLock } from "./session.js";
+import { assertPagesAllowed } from "../propose-only.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
 /** How long past the page's own time limit the lock stays valid, covering the cancel grace and the close. */
@@ -75,6 +76,8 @@ const same = (a: string, b: string) => {
 export const newSecret = () => randomBytes(24).toString("hex");
 
 export async function serveOnce<T>(flow: Flow<T>): Promise<Handle<T>> {
+  // Every page starts here, a sign-in a read needs partway through included.
+  assertPagesAllowed();
   const secret = flow.secret ?? newSecret();
   // Privy matches allowed origins by exact string, and `localhost` is the host it documents. Set to
   // the port being tried; a request can only arrive on the port that was bound.

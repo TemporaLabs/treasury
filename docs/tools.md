@@ -57,9 +57,10 @@ A vault is on one chain. Every tool that takes `vault` also takes `chain`: `"bas
 
 | `vault` | `chain` | resolves to |
 |---|---|---|
-| omitted | omitted | the default chain's default vault (Base) — refused if the API does not list it |
-| omitted | given | that chain's default vault — refused if the API does not list it |
+| omitted | omitted | the default chain's default vault (Base) — refused if the API does not list it, except for a withdrawal (below) |
+| omitted | given | that chain's default vault — refused if the API does not list it, except for a withdrawal (below) |
 | given | omitted | that vault, on the chain it is on |
+| given, not listed by the API now | either | for a withdrawal (`earn quote --direction withdraw`, `earn prepare_withdraw`, `connect withdraw`, a plan's withdraw leg): that vault, from the registry this client ships, with a `note` or warning saying it is not listed. Anything else is refused, and the refusal names the withdrawal commands |
 | given | given | that vault — **refused** if it is on a different chain; the error names the chain the vault is on and the vaults on the chain that was asked for |
 
 An unknown chain name is refused, with the list of chains that have a vault, before anything is
@@ -283,6 +284,11 @@ only to the vault's asset, for exactly the amount, with the vault as spender; th
 the vault, for exactly the amount, paying the shares to the connected wallet. A request that fails
 the check hands nothing out, and the refusal names it so it can be cancelled with `earn_request`.
 
+**Preparing again replaces an earlier request.** On an EVM chain, a new request cancels an earlier one of the same kind,
+for the same wallet and the same vault, that was still waiting to be signed, even one prepared in another session. The answer does
+not name the one it replaced. What that one already put in front of a wallet can still be confirmed there, and the
+money could then move twice: close any earlier signing page or wallet prompt first.
+
 Returns `{ requires_signature: true, status: "unsigned", chain, chainId, warnings, vault, account, requestId, state, expiresAt, steps: [approve, deposit], next_step, signer_rules }`. Each step is
 `{ stepId, state, after?, purpose?, to, data, value, function, args, description }`. Only a step whose
 `state` is `ready` has something to send, and is offered to the wallet only when the request's next action names it (or, with no next action, while the request and the step are unexpired). A `waiting` step (the deposit, until the approval is
@@ -346,6 +352,9 @@ connected wallet, for exactly the amount asked. Same envelope, without `warnings
 `earn_submit` its hash. Quote first: `earn_quote`'s `withdrawable` is what tells you whether the vault
 can pay this out now, and the agent must be told before signing. On Solana, `all` goes with
 `shares_exact`.
+
+On an EVM chain, preparing again replaces an earlier withdrawal still waiting to be signed, as for a
+[deposit](#earn_prepare_deposit--prepare): close any earlier signing page or wallet prompt first.
 
 ## `earn_submit` — REQUEST
 
@@ -511,6 +520,10 @@ refused, and so is any leg on a vault after its withdrawal of `all`. Each leg's 
 connected account of its family (EVM or Solana), so a plan with legs in both needs both wallets
 connected. Every leg is described as its own `connect deposit` or `connect withdraw` would be.
 
+Each EVM leg starts its own request when it runs, which replaces an earlier one of the same kind for that vault still
+waiting to be signed. Close any earlier signing page or wallet prompt before running the plan: a transaction confirmed
+there can still go through, and the money would move twice.
+
 Without `--ack` it returns
 
 `{ status: "needs_acknowledgement", opened: false, legs: [{ leg, action, vault, chain, amount, receiver }], acknowledgement, ack, expiresAtIso, next_step }`
@@ -611,12 +624,15 @@ See [`security-model.md`](security-model.md#smart-growth-portfolios-treasury-inv
 |---|---|---|
 | `invest products` | — | the portfolios the API offers: `id` (the `--product` every other command takes), status, chain and token, minimums, the amount forms and the steps. No sign-in |
 | `invest balance` | — | the connected wallet's positions: stage, smart account, value, balances, idle USDT, profit and loss |
-| `invest deposit` | `--product`, `--amount_usdt` | deposits the operator's own amount (at most 6 decimal places) from the connected wallet to its own smart account: the enrolment signature first when the wallet has none, then the transfer. Returns the request and whether it settled |
-| `invest withdraw` | `--product`, `--all` | withdraws everything, paid to the connected wallet in USDT: one signature per authorization. A part withdrawal is not offered |
+| `invest deposit` | `--product`, `--amount_usdt` | deposits the operator's own amount (at most 6 decimal places) from the connected wallet to its own smart account, once that account is checked to be the wallet's: the enrolment signature first when the wallet has none, then the transfer. Returns the request and whether it settled |
+| `invest withdraw` | `--product`, `--all` | withdraws everything from the smart account, once it is checked to be the connected wallet's, paid to that wallet in USDT: one signature per authorization. A part withdrawal is not offered |
 | `invest request` | `--request_id` or `--tx_hash`; optional `--cancel` with `--request_id` | reads a request again, or cancels one still waiting on the owner (nothing has moved for it) |
 
 A command that sent a transfer and could not have it recorded stops with the transaction hash: read the request
 with `invest request` before doing anything else, and never send it again.
+
+A new `invest deposit` or `invest withdraw` replaces an earlier one for the same portfolio that was still waiting to
+be signed. Close any earlier signing page or wallet prompt first: what it shows can still be confirmed.
 
 ## Failure paths, in general
 

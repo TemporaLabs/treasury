@@ -87,11 +87,13 @@ export interface StandIn {
   /** Bends every request the API returns (a test's way to make one fail the check, or re-issue a step). */
   bend?: (r: Request, event: "start" | "submit" | "status") => Request;
   /** Refuses the next submit with this error. */
-  refuseSubmit?: { code: string; message: string };
+  refuseSubmit?: { code: string; message: string; outcome?: string };
 }
 
-export function standInApi(o: { owner: Address; products?: Product[]; shares?: () => bigint }): StandIn {
+/** `unlisted`: tickers the API neither lists nor answers a product read for, though it still prepares their requests. */
+export function standInApi(o: { owner: Address; products?: Product[]; shares?: () => bigint; unlisted?: string[] }): StandIn {
   const products = o.products ?? registryProducts();
+  const listed = products.filter((p) => !o.unlisted?.includes(p.vault?.shareSymbol ?? ""));
   const owner = getAddress(o.owner);
   let n = 0;
   const s: StandIn = { mcp: undefined as never, flat: undefined as never, log: [], submits: [], landing: {}, requests: new Map() };
@@ -132,7 +134,7 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
     return ok(structuredClone(bent));
   };
   const start = (action: "deposit" | "withdraw", body: { product: string; amount: { kind: string; raw?: string } }) => {
-    const p = products.find((x) => x.id === body.product);
+    const p = products.find((x) => x.id === body.product || (x.vault && `${x.vault.chain}:${x.vault.vaultAddress}` === body.product));
     if (!p?.vault) return { ok: false, status: 404, error: { code: "unknown_product", message: `no product ${body.product}`, outcome: "refused" } };
     const v = p.vault;
     const chain = v.chain;
@@ -182,8 +184,8 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
   s.flat = new Proxy({}, {
     get: (_t, name: string) => async (input: any) => {
       s.log.push(`${name}${input?.path?.stepId ? `:${input.path.stepId}` : ""}`);
-      if (name === "products") return ok({ products });
-      if (name === "product") return productLookup(products, input.path.id);
+      if (name === "products") return ok({ products: listed });
+      if (name === "product") return productLookup(listed, input.path.id);
       if (name === "positions") return ok({ positions: [] });
       if (name === "deposit" || name === "withdraw") return start(name, input.body);
       const r = s.requests.get(input?.path?.requestId);
@@ -198,7 +200,7 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
         if (s.refuseSubmit) {
           const e = s.refuseSubmit;
           s.refuseSubmit = undefined;
-          return { ok: false, status: 409, error: { ...e, outcome: "refused" } };
+          return { ok: false, status: 409, error: { outcome: "refused", ...e } };
         }
         land(r, input.path.stepId, input.body.txHash);
         return out(r, "submit");

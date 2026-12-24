@@ -213,7 +213,9 @@ where they apply:
    only), on Solana the Kamino vault when it is open. Report an empty set as the state it is, not a fault to work
    around, and read it from `earn_vaults` rather than assuming either way. Never propose a vault `earn_vaults` does
    not list: this client deposits only where the Tempora API (or, on Solana, its registry) says, and reaching
-   anywhere else is outside what it will build.
+   anywhere else is outside what it will build. **A vault that is not listed can still be left:** `earn_quote` with
+   `direction: withdraw`, `earn_prepare_withdraw` and `connect_withdraw` take it by its ticker or address, and say it is
+   not listed. Tell the operator that; it is not a fault, and no deposit can go there.
 3. **On a first deposit, present `earn_terms` and get an explicit acknowledgement.** The
    fund requires this on every distribution surface, and an agent talking to its
    operator is one. Show `terms.text` in full, with `disclosures`; do not paraphrase them into something friendlier.
@@ -252,6 +254,10 @@ where they apply:
    4. The deposit step waits until the approval is submitted. Run `earn_request --request_id <id>` until it is
       `ready`, then send it and `earn_submit` its hash the same way. Follow the envelope's `next_step`, which says this
       for the request in hand.
+
+   🔴 **Preparing again replaces an earlier request** of the same kind for this wallet and vault that was still unsigned,
+   even one prepared in another session. A transaction it already opened in a wallet can still be confirmed, and the money
+   would move twice: ask the operator first, and have them close any earlier signing page or wallet prompt.
 
    🔴 **Never send a step again because of a refusal.** A refused `earn_submit` names its code; the transaction may
    well have landed. Read the request with `earn_request` (by `--request_id`, or `--tx_hash`) and report what it
@@ -454,6 +460,8 @@ you do it, and here is why the key stays with you."
 
 ## What this skill will not do
 
+- **Get around `TREASURY_PROPOSE_ONLY`.** An answer with `"refused": "propose_only"`, or one saying no page was opened
+  because of it, is the operator's own setting: say so, prepare and explain, and never unset it or ask them to connect.
 - **Hold a key, sign, or send.** If the operator asks you to "just do it", answer with the hand-off above: `connect`
   when there is a browser here; otherwise the steps are prepared, what each one does, and the terminal commands to
   send them. The two that bite: send only a `ready` step, one at a time, in order, from the connected wallet, and

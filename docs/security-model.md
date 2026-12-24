@@ -14,6 +14,9 @@ API prepares for a Smart Growth portfolio, each checked before the wallet sees i
 ([below](#smart-growth-portfolios-treasury-invest)). Nothing in the package signs or holds a key, and
 a command that did would be a design change the project refuses.
 
+`TREASURY_PROPOSE_ONLY=1` leaves only the READ and PREPARE commands: the others are refused, and no page is opened
+([configuration](configuration.md#propose-only)).
+
 ```
    agent ──▶ Treasury ──▶ { requires_signature: true, status: "unsigned", steps: [...] }
                           (on Solana, one transaction: {...} in place of steps)
@@ -194,7 +197,9 @@ Labs service is in the request path**: the API lists the vaults, reads positions
 and withdrawal, and records each step. Treasury names these vaults only by their contract addresses, and keeps only
 each chain's default vault address (`src/config/earn.ts`): the address picks the vault the API lists, and a deposit
 reaches that vault. Nothing the API says about a step is
-trusted. What protects this path:
+trusted. One exception, for a withdrawal only: when the API answers that it knows no such vault, a vault in the registry this
+client ships (`registry/vaults.json`) is withdrawn from by that row's contract, chain, asset and decimals, with every check
+below unchanged. What protects this path:
 
 - **The terms are the API's, checked here.** A vault's terms text is hashed locally (SHA-256 of its UTF-8 bytes) and
   refused when it does not match the sha256 the API sent with it. A deposit is prepared only for the sha256 the
@@ -243,6 +248,12 @@ trusted. What protects this path:
   account the API's positions name, pay the connected wallet, settle in USDT on BNB Chain, expire within the hour,
   and ask in total for no more of any asset than the account holds. A refused check stops the command; nothing more
   is signed or sent.
+- **The smart account is checked to be yours** (`src/invest/account.ts`). The API names it, but its address is computed
+  from its owner's address and a number, so Treasury derives your accounts' addresses itself and sends a deposit only to
+  one of them. When the account is already on chain, Treasury also reads its current owner there, and it must be the
+  connected wallet. A withdrawal starts only from an account whose owner on chain is the connected wallet, or, before it
+  is on chain, from one derived for it. If the chain cannot be read, or no address matches,
+  no transfer is sent and no withdrawal is authorized.
 - **One balance is read from the chain, and cross-checked.** A funded account that has not yet rebalanced holds only
   idle USDT, which the API lists as a rounded `idleUsd` figure with no raw balance. For such an account, and only
   for `invest withdraw`, Treasury reads the account's exact USDT balance from BNB Chain's public RPC (one `balanceOf`
@@ -263,15 +274,17 @@ trusted. What protects this path:
 
 **What this cannot check:**
 
-- **The smart account a deposit pays comes from the API.** Only the provider knows it; the enrolment opens it. The
-  transfer still pays exactly that account, and the API verifies on chain that it left the owner's wallet for it.
+- **Which portfolio a smart account serves is the API's word.** Treasury checks who owns the account, not which
+  portfolio it was opened for.
+- **An account past the first 100,000 numbers of its owner.** Treasury cannot derive it, so it refuses a deposit to it.
+  A withdrawal from it still works, by its owner on chain.
 - **The enrolment signature is blind.** It is a 32-byte hash the provider builds and does not document. The check
   confirms its kind, purpose, chain and length, nothing about what it commits to, and many smart accounts accept
   a `personal_sign` over a 32-byte hash as their own signature. The page says it is a code that cannot be read, to
   be signed only for a deposit the owner just started. Only this form is taken: an enrolment in any other form (a
   contract wallet's typed-data one, for example) is refused before anything is signed.
-- **The portfolio id a withdrawal names** is read from its first authorization, since the request does not carry
-  it; every other authorization is held to it. The account it debits is bound separately, to the positions.
+- **The portfolio id a withdrawal names** is the request's own, taken from the API's first answer. Every authorization
+  and every later answer is held to it, and a request that names none is refused.
 - **The API's word on state.** Positions, balances and a request's state are the API's reading; the withdrawal
   bound is only as independent as that reading.
 

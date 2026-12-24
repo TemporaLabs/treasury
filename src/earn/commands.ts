@@ -42,15 +42,16 @@ import { CHAIN_INFO, resolvedRpcSecrets, publicRpcHint, supportedChainIds, type 
 import { defaultChainId, depositableSolanaVaults, listSolanaVaults, listVaults, offeredChainKeys, resolveAnyVault } from "../registry.js";
 import type { VaultEntry } from "../registry-schema.js";
 import { PACKAGE_VERSION } from "../version.js";
-import { DISCLOSURES } from "../disclosures.js";
+import { DISCLOSURES, REPLACES_EARLIER } from "../disclosures.js";
 import { formatUnits, type Address } from "viem";
 import type { Client, Product, Request, Result, WithdrawBody } from "@temporalabs/client";
 import type { McpClient } from "@temporalabs/client/mcp";
 import { readSession } from "../connect/session.js";
-import { apiClient, apiUrl, failure, notConnected, withOwner } from "../invest/api.js";
+import { apiClient, apiUrl, codeOf, failure, notConnected, notRecorded, withOwner } from "../invest/api.js";
 import { ownerWallet, type OwnerWallet, type WalletDeps } from "../invest/flow.js";
 import { EARN } from "../config/earn.js";
-import { assetsAmount, chainOf, knownChain, mcpClient, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, type VaultProduct } from "./api.js";
+import { assetsAmount, chainOf, knownChain, mcpClient, registryVaultOf, unlistedNote, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, warningsOf, type VaultProduct } from "./api.js";
+import { ownerRunsIt, PageRefused } from "../propose-only.js";
 import { checkedSteps, depositIntent, intentOf, nextStep, offerOf, SIGNER_RULES, uncheckedSteps, withdrawIntent, type Offer, type WithdrawAmount } from "./request.js";
 import { parseAmount } from "../units.js";
 
@@ -172,7 +173,7 @@ const text = (v: unknown, chainId: SupportedChainId | "solana" = defaultChainId(
  * it, and a disclosure repeated where it does not apply is what teaches a reader to skip the one
  * that does. That absence is asserted too.
  */
-const commitsMoney = (vault: Pick<VaultEntry, "warning"> | Pick<Product, "warnings">) => ("warnings" in vault ? { warnings: vault.warnings } : { warning: vault.warning });
+const commitsMoney = (vault: Pick<VaultEntry, "warning"> | Pick<Product, "warnings">) => ("warnings" in vault ? { warnings: warningsOf(vault) } : { warning: vault.warning });
 
 /**
  * Every handler runs inside this. The CLI prints a thrown error's `.message` to the caller verbatim,
@@ -185,6 +186,7 @@ const guarded =
     try {
       return await fn(...a);
     } catch (e) {
+      if (e instanceof PageRefused) throw e;
       const msg = e instanceof Error ? e.message : String(e);
       const redacted = redactEndpoints(msg);
       // A thrown transport error on the public endpoint gets the same sentence a returned one does. A command that reads
@@ -282,7 +284,9 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
   const now = deps.now ?? Date.now;
   const mcp = () => deps.mcp ?? mcpClient();
   const products = (m: McpClient) => vaultProducts(m);
-  const resolve = (m: McpClient, vault: string | undefined, c: string | undefined) => vaultProduct(m, vault, c, listSolanaVaults().length > 0);
+  const resolve = (m: McpClient, vault: string | undefined, c: string | undefined, exit = false) => vaultProduct(m, vault, c, listSolanaVaults().length > 0, exit);
+  /** Said of a vault the API does not list now, in every answer about a withdrawal from it. */
+  const unlisted = (p: VaultProduct) => (unlistedNote(p) !== undefined ? { note: unlistedNote(p) } : {});
 
   /**
    * The connected wallet: the only owner the API reads act for. An `account`, when given, must be it; a refusal is
@@ -296,7 +300,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     const owner = getAddress(s.account);
     if (account !== undefined && account.toLowerCase() !== owner.toLowerCase()) {
       throw new Error(
-        `refused: account ${account} is not the connected wallet (${owner}). These reads act only for the connected wallet: leave --account out, or connect that wallet with \`treasury connect wallet\``,
+        `refused: account ${account} is not the connected wallet (${owner}). These reads act only for the connected wallet: leave --account out, or connect that wallet with \`treasury connect wallet\`${ownerRunsIt()}`,
       );
     }
     return owner;
@@ -337,6 +341,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       chainId: c.chainId,
       ...(kind === "deposit" ? commitsMoney(p) : {}),
       ...vaultNamed(p),
+      ...unlisted(p),
       account: owner,
       requestId: r.requestId,
       state: r.state,
@@ -353,7 +358,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
    */
   const view = (r: Request, all: readonly Product[], owner: Address) => {
     const base = { requestId: r.requestId, action: r.action, state: r.state, expiresAt: r.expiresAt };
-    const found = all.find((x): x is VaultProduct => x.id === r.chose.product && x.kind === "vault" && x.vault !== undefined);
+    const found = all.find((x): x is VaultProduct => x.id === r.chose.product && x.kind === "vault" && x.vault !== undefined) ?? registryVaultOf(r, all);
     const intent = found ? intentOf(r, found, owner) : undefined;
     if (!found || !intent) {
       return {
@@ -373,6 +378,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     return {
       ...base,
       ...vaultNamed(found),
+      ...unlisted(found),
       chain: c.chain,
       chainId: c.chainId,
       ...(ready && r.action === "deposit" ? commitsMoney(found) : {}),
@@ -438,7 +444,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
             shareDecimals: p.vault.shareDecimals,
             termsVersion: p.vaultTerms?.version ?? null,
             fees: p.vaultFees ?? null,
-            warnings: p.warnings,
+            warnings: warningsOf(p),
             links: p.vaultLinks ?? null,
           })),
           ...solana.map((v) => ({ vault: v.symbol, ticker: v.symbol, ...solanaVaultRow(v) })),
@@ -561,7 +567,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       // CONSTRUCTION; a swapped route is then wrong about the REQUEST, which the handler test catches.
       return json(
         await asOwner(owner, async (m, call) => {
-          const p = await resolve(m, symbol, chain);
+          const p = await resolve(m, symbol, chain, direction === "withdraw");
           const amount = amount_usdc === undefined ? undefined : assetsAmount(p, amount_usdc);
           if (direction === "deposit") {
             const q = await call((c, ownerToken) => c.quotes.create({ body: { product: p.id, action: "deposit", amount: amount!.amount } }, { ownerToken }));
@@ -588,6 +594,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           return {
             direction: "withdraw" as const,
             ...onProduct(p),
+            ...unlisted(p),
             account: owner,
             ...(amount ? { amount: amountOut(amount.raw, p.vault.assetDecimals) } : {}),
             position: w.position,
@@ -605,7 +612,8 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     {
       title: "Prepare an unsigned deposit",
       description:
-        "Starts a deposit with the Tempora API for the connected wallet and returns its UNSIGNED steps — on an EVM chain an approve of exactly the amount to the vault, then the deposit, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true. Amount is in the vault's asset — USDC, or USDG on Robinhood Chain; `amount_usdc` keeps its name for every asset. On an EVM chain `terms_sha256` is required: the sha256 `earn terms` showed for the terms the operator accepted; terms that changed since are refused, and must be shown again. Every step is checked before it is returned: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected wallet, both for exactly the amount. The envelope names the `chain` and `chainId` the steps are for: say which chain to the operator, and if they have not chosen one, ask before calling this. NOTHING IS SUBMITTED: send a step that is `ready` from the connected wallet, then `earn submit` its transaction hash; a step that is `waiting` (the deposit, until the approval is submitted) is read again with `earn request`. This tool cannot sign or send, and the deposit has not happened until the steps confirm. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata.",
+        "Starts a deposit with the Tempora API for the connected wallet and returns its UNSIGNED steps — on an EVM chain an approve of exactly the amount to the vault, then the deposit, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true. Amount is in the vault's asset — USDC, or USDG on Robinhood Chain; `amount_usdc` keeps its name for every asset. On an EVM chain `terms_sha256` is required: the sha256 `earn terms` showed for the terms the operator accepted; terms that changed since are refused, and must be shown again. Every step is checked before it is returned: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected wallet, both for exactly the amount. The envelope names the `chain` and `chainId` the steps are for: say which chain to the operator, and if they have not chosen one, ask before calling this. NOTHING IS SUBMITTED: send a step that is `ready` from the connected wallet, then `earn submit` its transaction hash; a step that is `waiting` (the deposit, until the approval is submitted) is read again with `earn request`. This tool cannot sign or send, and the deposit has not happened until the steps confirm. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata." +
+        ` On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: productArg,
         chain,
@@ -656,7 +664,8 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     {
       title: "Prepare an unsigned withdrawal",
       description:
-        "Starts a withdrawal with the Tempora API for the connected wallet and returns its UNSIGNED step — on an EVM chain a withdraw or redeem from the vault, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true, which names the `chain` the step is for: a position is withdrawn on the chain it is on, so name the vault (or its chain) and never ask the operator to choose one. On an EVM chain give exactly one of: --amount_usdc (an amount of the vault's asset), --all (a switch: everything, as a redeem of every share), or --shares_exact (a number of shares, copied verbatim from `sharesExact` in `earn balance`; never a rounded number). The step is checked before it is returned: only from the vault, paid to and owned by the connected wallet, for exactly the amount asked. NOTHING IS SUBMITTED: send the step from the connected wallet, then `earn submit` its transaction hash. On Solana, --all goes with --shares_exact, and --receiver must be the account itself. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata.",
+        "Starts a withdrawal with the Tempora API for the connected wallet and returns its UNSIGNED step — on an EVM chain a withdraw or redeem from the vault, ONE unsigned transaction (`transaction.wire`) on Solana — inside an envelope with requires_signature: true, which names the `chain` the step is for: a position is withdrawn on the chain it is on, so name the vault (or its chain) and never ask the operator to choose one. On an EVM chain give exactly one of: --amount_usdc (an amount of the vault's asset), --all (a switch: everything, as a redeem of every share), or --shares_exact (a number of shares, copied verbatim from `sharesExact` in `earn balance`; never a rounded number). The step is checked before it is returned: only from the vault, paid to and owned by the connected wallet, for exactly the amount asked. NOTHING IS SUBMITTED: send the step from the connected wallet, then `earn submit` its transaction hash. On Solana, --all goes with --shares_exact, and --receiver must be the account itself. Each step with something to send also carries `function` and `args` — the same call `data` encodes, decoded, e.g. `approve(address spender, uint256 value)` with `{ spender, value }` — so an operator without a CLI signer can fill a block explorer's Write Contract form directly. `args` values are RAW contract units, which is what the form takes; `description` is the human sentence, read from the calldata." +
+        ` On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: productArg,
         chain,
@@ -686,7 +695,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       const owner = connectedOwner(account, chain);
       return json(
         await asOwner(owner, async (m, call) => {
-          const p = await resolve(m, symbol, chain);
+          const p = await resolve(m, symbol, chain, true);
           const form: { body: WithdrawBody["amount"]; intent: WithdrawAmount } =
             amount_usdc !== undefined
               ? (() => {
@@ -739,15 +748,16 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           const r = await call((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure(`The API did not record transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r).message}. ` +
-                `Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``,
+              `The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id} (${codeOf(r)}). ` +
+                `Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\`` +
+                (r.retryAfter !== undefined ? `, and hand this same hash to the API with \`treasury earn submit\` in ${r.retryAfter} s` : ""),
             );
           }
           try {
             return view(r.body, await products(m), owner);
           } catch (e) {
             // The hash is recorded either way: say so, so the refusal of what comes next is never read as "send it again".
-            throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${e instanceof Error ? e.message : String(e)}`);
+            throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, "")}. Do not send that transaction again`);
           }
         }),
       );

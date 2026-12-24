@@ -13,7 +13,7 @@ import type { Client, Request, Result } from "@temporalabs/client";
 import { getAddress, type Address, type Hex } from "viem";
 import { INVEST } from "../config/invest.js";
 import { openBrowser } from "../connect/open.js";
-import { asOwner, failure, type MessageSigner } from "./api.js";
+import { asOwner, codeOf, failure, notRecorded, type MessageSigner } from "./api.js";
 import { checkChallenge } from "./challenge.js";
 import { openInvestPage, type Answer, type InvestPage, type StepView, type WalletAsk } from "./page.js";
 import { apiHost } from "./api.js";
@@ -125,9 +125,9 @@ type Next = { kind?: unknown; stepId?: unknown; stepIds?: unknown; generation?: 
  * answer without `next` is held to the request's and each step's own expiry instead, and one that cannot be read as a
  * date is refused. A request can run out while its steps still read `ready`, so a step is never offered on its state alone.
  */
-function offered(r: Request, ready: Step[], now: number): Step[] {
+function offered(r: Request, ready: Step[], now: number, sent: boolean): Step[] {
   const rid = r.requestId;
-  const ranOut = `request ${rid} ran out before it was finished; nothing more is sent for it. Run the command again`;
+  const ranOut = `request ${rid} ran out before it was finished; nothing more is sent for it${sent ? "" : ". Run the command again"}`;
   const next = (r as { next?: Next }).next;
   if (next !== undefined) {
     const named = (ids: unknown[]) => ready.filter((s) => ids.includes(s.stepId) && (next.generation === undefined || payloadOf(s)?.generation === next.generation));
@@ -165,12 +165,27 @@ export async function drive(
   owner: Address,
   o: {
     check: (r: Request) => { ok: true } | { ok: false; step: number | null; reason: string };
-    prepare: (r: Request, s: Step) => Prepared;
+    prepare: (r: Request, s: Step) => Prepared | Promise<Prepared>;
   },
   deps: DriveDeps,
 ): Promise<Driven> {
-  const call = <T>(fn: (c: Client, token: string) => Promise<Result<T>>) => asOwner(owner, deps.wallet.signIn, fn, { client: deps.client, now: deps.now });
   const acted: Driven["acted"] = [];
+  try {
+    return await carry(first, owner, o, deps, acted);
+  } catch (e) {
+    // Once a transfer was sent, whatever stopped the command names it: running the command again would send a second.
+    const sent = acted.find((a) => a.kind === "send");
+    const why = e instanceof Error ? e.message : String(e);
+    if (!sent || why.includes(sent.value)) throw e;
+    throw new Error(
+      `The transfer was sent from your wallet (transaction ${sent.value}). Do not send it again, and do not start the deposit again: ` +
+        `read request ${first.requestId} with \`treasury invest request\`. The command stopped because ${why}`,
+    );
+  }
+}
+
+async function carry(first: Request, owner: Address, o: Parameters<typeof drive>[2], deps: DriveDeps, acted: Driven["acted"]): Promise<Driven> {
+  const call = <T>(fn: (c: Client, token: string) => Promise<Result<T>>) => asOwner(owner, deps.wallet.signIn, fn, { client: deps.client, now: deps.now });
   const answered = new Set<string>();
   let request = first;
   let watchUntil = deps.now() + deps.watchMs;
@@ -183,7 +198,7 @@ export async function drive(
     if (FINAL_STATES.includes(request.state)) return { request, settled: true, acted };
 
     const keyOf = (s: Step) => `${s.stepId}#${String(payloadOf(s)?.generation)}`;
-    const ready = offered(request, request.steps.filter((s) => s.state === "ready" && payloadOf(s) !== undefined && !answered.has(keyOf(s))), deps.now());
+    const ready = offered(request, request.steps.filter((s) => s.state === "ready" && payloadOf(s) !== undefined && !answered.has(keyOf(s))), deps.now(), acted.some((a) => a.kind === "send"));
     const next = ready[0];
     if (next) {
       // A signature asked for again (a new generation) is harmless to give again. A transfer is not: once one was sent,
@@ -202,7 +217,7 @@ export async function drive(
       if (acted.length + group.length > INVEST.maxSteps) throw new Error(`refused: request ${request.requestId} asks for more than ${INVEST.maxSteps} steps`);
       const given: { step: Step; kind: WalletAsk["kind"]; value: string }[] = [];
       for (const step of group) {
-        const { view, ask } = o.prepare(request, step);
+        const { view, ask } = await o.prepare(request, step);
         const answer = await deps.wallet.ask(view, ask).catch((e: unknown) => {
           const why = e instanceof Error ? e.message : String(e);
           // A send that ended without a hash may still have gone out: the request is named, so it can be read before anything is retried.
@@ -223,11 +238,11 @@ export async function drive(
         if (!r.ok) {
           if (kind === "send") {
             throw new Error(
-              `the transfer was sent from your wallet (transaction ${value}), but the API did not record it: ${r.error.code}: ${r.error.message}. ` +
+              `the transfer was sent from your wallet (transaction ${value}), but the API ${notRecorded(r)} it (${codeOf(r)}). ` +
                 `Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`,
             );
           }
-          const again = r.error.code === "request_expired" ? " The request expired before it was signed: run the command again." : "";
+          const again = r.error.code === "request_expired" && !acted.some((a) => a.kind === "send") ? " The request expired before it was signed: run the command again." : "";
           throw new Error(`${failure(`The API did not take step ${step.stepId} of request ${request.requestId}`, r).message}${again}`);
         }
         request = r.body;
@@ -240,7 +255,7 @@ export async function drive(
     if (deps.now() >= watchUntil) return { request, settled: false, acted };
     await deps.sleep(deps.pollMs);
     const r = await call((cl, token) => cl.requests.get({ path: { requestId: request.requestId } }, { ownerToken: token }));
-    if (!r.ok) throw failure(`Request ${request.requestId} could not be read`, r);
+    if (!r.ok) throw acted.some((a) => a.kind === "send") ? new Error(`request ${request.requestId} could not be read (${codeOf(r)})`) : failure(`Request ${request.requestId} could not be read`, r);
     request = r.body;
   }
 }

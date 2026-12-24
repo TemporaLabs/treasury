@@ -38,6 +38,11 @@ const code = files
   .join("\n");
 
 describe("the connect page's source", () => {
+  it("imports the wallet library's main and Solana entries only", () => {
+    const from = [...code.matchAll(/["'](@privy-io\/[^"']+)["']/g)].map((m) => m[1]!);
+    expect([...new Set(from)].sort()).toEqual(["@privy-io/react-auth", "@privy-io/react-auth/solana"]);
+  });
+
   it("control: the scan reads the page", () => {
     expect(files.map((f) => relative(dir, f))).toContain("main.tsx");
     expect(main).toContain("eth_sendTransaction");
@@ -275,5 +280,41 @@ describe("the page's Content-Security-Policy", () => {
     });
     expect(directives.get("script-src")).not.toContain("'unsafe-inline'");
     expect(PAGE_CSP).not.toContain("'unsafe-eval'");
+  });
+});
+
+describe("once the wallet has returned a hash", () => {
+  it("every page says not to send it again", () => {
+    const said = [...code.matchAll(/`[^`]*[Ss]ent, but not (?:confirmed|recorded) here[^`]*`/g)].map((m) => m[0]);
+    expect(said).toHaveLength(4);
+    for (const t of said) expect(t).toContain("Do not send it again: look it up first.");
+  });
+});
+
+describe("declining in the wallet", () => {
+  it("says only that this one was not sent, on every page: an earlier one may have been", () => {
+    const branches = [...code.matchAll(/if \(rejected\(e\)\)(?: \{[^}]*\{[^}]*\}[^}]*\}|[^;]*;)/g)].map((m) => m[0]);
+    expect(branches).toHaveLength(4);
+    for (const b of branches) {
+      expect(b).toMatch(/You declined this (?:step|transaction) in your wallet, so it was not (?:signed or )?sent\./);
+      expect(b).not.toMatch(/nothing (?:was|is)/i);
+    }
+    expect(code).not.toMatch(/· nothing sent/);
+  });
+});
+
+describe("the built connect page", () => {
+  const built = readFileSync(join(import.meta.dirname, "..", "dist", "connect-page.js"), "utf8");
+
+  // Text that survives minifying. The wallet library's fund sign-up is opened only by its own entry, which reports these.
+  it("does not carry the opener of the wallet library's fund sign-up", () => {
+    for (const mark of ["sdk_tmmf_flow_started", "Existing tMMF flow in progress"]) expect(built).not.toContain(mark);
+  });
+
+  // The page uses no zod: a change that brings it in fails here.
+  it("carries no zod code", () => {
+    const zod = readFileSync(join(import.meta.dirname, "..", "node_modules", "zod", "v4", "core", "errors.js"), "utf8");
+    expect(zod).toContain("ZodError"); // the mark is zod's own
+    for (const mark of ["ZodError", "invalid_type"]) expect(built).not.toContain(mark);
   });
 });

@@ -4,6 +4,36 @@ All notable changes to Agent Treasury are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 Pre-1.0, minor versions may change tool names, schemas and behaviour.
 
+## [Unreleased]
+
+### Added
+- **A propose-only setting, `TREASURY_PROPOSE_ONLY=1`.** Treasury then reads, quotes and prepares unsigned steps, and
+  refuses every `connect` command, `earn submit`, `invest deposit`, `invest withdraw`, `--cancel` on a request, and any
+  page. A value other than `1`, `0` or nothing refuses every command. See
+  [configuration](docs/configuration.md#propose-only).
+
+### Fixed
+- **A withdrawal no longer needs its vault to be listed.** When the Tempora API does not list a vault this client knows, because
+  it is parked or its status could not be read, `earn quote --direction withdraw`, `earn prepare_withdraw`, `connect withdraw`
+  and a plan's withdraw leg still work, with every check unchanged, and say so. Deposits stay refused.
+- **After a transaction is sent, no message from a command reads as leave to send it again.** When the API does not record it, or
+  gives no answer, the message says so, gives the API's error code, and says not to send the transaction again. A wait the
+  API asks for is for handing over the same hash. `invest deposit` names the sent transaction whatever stops it afterwards,
+  and the signing pages say the same once your wallet has sent.
+- **Declining in the wallet says that this step was not sent**, not that nothing was: an earlier one may have been.
+- **A vault the API lists without a warning of its own is shown as a test vault** in `earn vaults` and before a deposit, as
+  `connect` already did.
+
+### Changed
+- **Every command that prepares a deposit or a withdrawal now says that it replaces an earlier one still waiting to be
+  signed**, and to close any earlier signing page or wallet prompt first: a transaction already open there can still be
+  confirmed.
+- **`invest withdraw` checks every authorization against the portfolio its request names**, from the first answer to the
+  last, and refuses a request that names none.
+- **`invest deposit` and `invest withdraw` check the smart account's owner before a transfer or an authorization.** The
+  account must be one made for the connected wallet and, when it is on chain, still owned by it. See the
+  [security model](docs/security-model.md).
+
 ## [v0.2.1] - 2026-12-24
 
 ### Fixed
