@@ -53164,10 +53164,11 @@ var tokenKeyFor = (owner) => ({ host: apiHost(), clientId: CHALLENGE_CLIENT, own
 var MAY_HAVE_GONE_THROUGH2 = / It may have gone through: check before you send it again\.$/;
 var apiSays = (e4) => `${e4.code}: ${e4.message.replace(MAY_HAVE_GONE_THROUGH2, " The API may still have received this call.")}`;
 var notRecorded = (r) => r.error.outcome === "unknown" ? "did not confirm that it recorded" : "did not record";
-function failure3(what, r, again = "Ask the API again") {
+var codeOf = (r) => `${r.error.code}${r.traceId ? `, trace ${r.traceId}` : ""}`;
+function failure3(what, r) {
   const e4 = r.error;
   const stop = /[.!?]$/.test(e4.message) ? "" : ".";
-  const retry = r.retryAfter !== void 0 ? `${stop} ${again} in ${r.retryAfter} s.` : "";
+  const retry = r.retryAfter !== void 0 ? `${stop} Ask the API again in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
   return new Error(`${what}: ${apiSays(e4)}${retry}${trace}`);
 }
@@ -53611,9 +53612,9 @@ function ownerWallet(ownerInput, title, deps = {}) {
   };
 }
 var payloadOf2 = (s2) => s2.payload;
-function offered(r, ready, now) {
+function offered(r, ready, now, sent) {
   const rid = r.requestId;
-  const ranOut = `request ${rid} ran out before it was finished; nothing more is sent for it. Run the command again`;
+  const ranOut = `request ${rid} ran out before it was finished; nothing more is sent for it${sent ? "" : ". Run the command again"}`;
   const next = r.next;
   if (next !== void 0) {
     const named = (ids) => ready.filter((s2) => ids.includes(s2.stepId) && (next.generation === void 0 || payloadOf2(s2)?.generation === next.generation));
@@ -53641,8 +53642,20 @@ function offered(r, ready, now) {
   return ready;
 }
 async function drive(first, owner, o2, deps) {
-  const call3 = (fn) => asOwner(owner, deps.wallet.signIn, fn, { client: deps.client, now: deps.now });
   const acted = [];
+  try {
+    return await carry2(first, owner, o2, deps, acted);
+  } catch (e4) {
+    const sent = acted.find((a) => a.kind === "send");
+    const why = e4 instanceof Error ? e4.message : String(e4);
+    if (!sent || why.includes(sent.value)) throw e4;
+    throw new Error(
+      `The transfer was sent from your wallet (transaction ${sent.value}). Do not send it again, and do not start the deposit again: read request ${first.requestId} with \`treasury invest request\`. The command stopped because ${why}`
+    );
+  }
+}
+async function carry2(first, owner, o2, deps, acted) {
+  const call3 = (fn) => asOwner(owner, deps.wallet.signIn, fn, { client: deps.client, now: deps.now });
   const answered = /* @__PURE__ */ new Set();
   let request = first;
   let watchUntil = deps.now() + deps.watchMs;
@@ -53653,7 +53666,7 @@ async function drive(first, owner, o2, deps) {
     }
     if (FINAL_STATES.includes(request.state)) return { request, settled: true, acted };
     const keyOf2 = (s2) => `${s2.stepId}#${String(payloadOf2(s2)?.generation)}`;
-    const ready = offered(request, request.steps.filter((s2) => s2.state === "ready" && payloadOf2(s2) !== void 0 && !answered.has(keyOf2(s2))), deps.now());
+    const ready = offered(request, request.steps.filter((s2) => s2.state === "ready" && payloadOf2(s2) !== void 0 && !answered.has(keyOf2(s2))), deps.now(), acted.some((a) => a.kind === "send"));
     const next = ready[0];
     if (next) {
       const sent = acted.find((a) => a.kind === "send");
@@ -53685,10 +53698,10 @@ async function drive(first, owner, o2, deps) {
         if (!r2.ok) {
           if (kind === "send") {
             throw new Error(
-              `the transfer was sent from your wallet (transaction ${value}), but the API ${notRecorded(r2)} it: ${apiSays(r2.error).replace(/\.$/, "")}. Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`
+              `the transfer was sent from your wallet (transaction ${value}), but the API ${notRecorded(r2)} it (${codeOf(r2)}). Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`
             );
           }
-          const again = r2.error.code === "request_expired" ? " The request expired before it was signed: run the command again." : "";
+          const again = r2.error.code === "request_expired" && !acted.some((a) => a.kind === "send") ? " The request expired before it was signed: run the command again." : "";
           throw new Error(`${failure3(`The API did not take step ${step.stepId} of request ${request.requestId}`, r2).message}${again}`);
         }
         request = r2.body;
@@ -53699,12 +53712,7 @@ async function drive(first, owner, o2, deps) {
     if (deps.now() >= watchUntil) return { request, settled: false, acted };
     await deps.sleep(deps.pollMs);
     const r = await call3((cl, token) => cl.requests.get({ path: { requestId: request.requestId } }, { ownerToken: token }));
-    if (!r.ok) {
-      const why = failure3(`Request ${request.requestId} could not be read`, r);
-      const sent = acted.find((a) => a.kind === "send");
-      if (!sent) throw why;
-      throw new Error(`${why.message} The transfer was sent from your wallet (transaction ${sent.value}): do not send it again. Read request ${request.requestId} with \`treasury invest request\`.`);
-    }
+    if (!r.ok) throw acted.some((a) => a.kind === "send") ? new Error(`request ${request.requestId} could not be read (${codeOf(r)})`) : failure3(`Request ${request.requestId} could not be read`, r);
     request = r.body;
   }
 }
@@ -67525,13 +67533,13 @@ function buildCommands(deps = {}) {
           const r = await call3((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure3(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r, "Hand the same hash to the API again").message.replace(/\.$/, "")}. Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``
+              `The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id} (${codeOf(r)}). Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\`` + (r.retryAfter !== void 0 ? `, and hand this same hash to the API with \`treasury earn submit\` in ${r.retryAfter} s` : "")
             );
           }
           try {
             return view2(r.body, await products(m), owner);
           } catch (e4) {
-            throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${e4 instanceof Error ? e4.message : String(e4)}`);
+            throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${(e4 instanceof Error ? e4.message : String(e4)).replace(/\.$/, "")}. Do not send that transaction again`);
           }
         })
       );
@@ -68296,11 +68304,11 @@ async function startVaultCore(leg, session, deps, deadline) {
       request = r.body;
       return void 0;
     }
-    return `the transaction was sent from your wallet (${hash4}), but the API ${notRecorded(r)} it: ${apiSays(r.error).replace(/\.$/, "")}. Do not send it again: check it on ${CHAIN_INFO[leg.chainId].name}, then hand the hash to the API with \`treasury earn submit --request_id ${rid} --step_id ${stepId} --tx_hash ${hash4}\` and read the request with ${read}`;
+    return `the transaction was sent from your wallet (${hash4}), but the API ${notRecorded(r)} it (${codeOf(r)}). Do not send it again: check it on ${CHAIN_INFO[leg.chainId].name}, then hand the hash to the API with \`treasury earn submit --request_id ${rid} --step_id ${stepId} --tx_hash ${hash4}\` and read the request with ${read}`;
   };
   const refresh = async () => {
     const r = await deps.call((m, ownerToken) => m.requests.get({ path: { requestId: rid } }, { ownerToken }));
-    if (!r.ok) return failure3(`Request ${rid} could not be read`, r).message;
+    if (!r.ok) return `request ${rid} could not be read (${codeOf(r)})`;
     request = r.body;
     return void 0;
   };
@@ -68394,7 +68402,7 @@ async function startVaultCore(leg, session, deps, deadline) {
           Object.assign(entry, v);
           return { ok: true, kind: "finished", reply: { finished: true, verdict: v } };
         }
-        const stops = nextStops(request, read, `start a new ${leg.action}`);
+        const stops = nextStops(request, read, `first check on ${CHAIN_INFO[leg.chainId].name} what transaction ${hash4} did; only then start a new ${leg.action}`);
         if (stops) return stop(stops, v.verified === "unverified" ? void 0 : v);
         const n = nextOf(request);
         const nextReady = request.steps.find((x, j) => j > index2 && offered2(request, x) && !sent.has(x.stepId));

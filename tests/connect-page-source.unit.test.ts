@@ -291,6 +291,18 @@ describe("once the wallet has returned a hash", () => {
   });
 });
 
+describe("declining in the wallet", () => {
+  it("says only that this one was not sent, on every page: an earlier one may have been", () => {
+    const branches = [...code.matchAll(/if \(rejected\(e\)\)(?: \{[^}]*\{[^}]*\}[^}]*\}|[^;]*;)/g)].map((m) => m[0]);
+    expect(branches).toHaveLength(4);
+    for (const b of branches) {
+      expect(b).toMatch(/You declined this (?:step|transaction) in your wallet, so it was not (?:signed or )?sent\./);
+      expect(b).not.toMatch(/nothing (?:was|is)/i);
+    }
+    expect(code).not.toMatch(/· nothing sent/);
+  });
+});
+
 describe("the built connect page", () => {
   const built = readFileSync(join(import.meta.dirname, "..", "dist", "connect-page.js"), "utf8");
 
@@ -299,7 +311,7 @@ describe("the built connect page", () => {
     for (const mark of ["sdk_tmmf_flow_started", "Existing tMMF flow in progress"]) expect(built).not.toContain(mark);
   });
 
-  // The page's lockfile overrides zod to a version its wallet connector was not written for: safe only while unused.
+  // The page uses no zod: a change that brings it in fails here.
   it("carries no zod code", () => {
     const zod = readFileSync(join(import.meta.dirname, "..", "node_modules", "zod", "v4", "core", "errors.js"), "utf8");
     expect(zod).toContain("ZodError"); // the mark is zod's own

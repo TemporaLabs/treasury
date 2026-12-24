@@ -47,7 +47,7 @@ import { formatUnits, type Address } from "viem";
 import type { Client, Product, Request, Result, WithdrawBody } from "@temporalabs/client";
 import type { McpClient } from "@temporalabs/client/mcp";
 import { readSession } from "../connect/session.js";
-import { apiClient, apiUrl, failure, notConnected, notRecorded, withOwner } from "../invest/api.js";
+import { apiClient, apiUrl, codeOf, failure, notConnected, notRecorded, withOwner } from "../invest/api.js";
 import { ownerWallet, type OwnerWallet, type WalletDeps } from "../invest/flow.js";
 import { EARN } from "../config/earn.js";
 import { assetsAmount, chainOf, knownChain, mcpClient, registryVaultOf, unlistedNote, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, warningsOf, type VaultProduct } from "./api.js";
@@ -748,15 +748,16 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           const r = await call((c, ownerToken) => c.requests.steps.submit({ path: { requestId: request_id, stepId: step_id }, body: { kind: "transaction", txHash: tx_hash, wallet } }, { ownerToken }));
           if (!r.ok) {
             throw new Error(
-              `${failure(`The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id}`, r, "Hand the same hash to the API again").message.replace(/\.$/, "")}. ` +
-                `Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\``,
+              `The API ${notRecorded(r)} transaction ${tx_hash} for step ${step_id} of request ${request_id} (${codeOf(r)}). ` +
+                `Do not send the transaction again: read the request with \`treasury earn request --request_id ${request_id}\`` +
+                (r.retryAfter !== undefined ? `, and hand this same hash to the API with \`treasury earn submit\` in ${r.retryAfter} s` : ""),
             );
           }
           try {
             return view(r.body, await products(m), owner);
           } catch (e) {
             // The hash is recorded either way: say so, so the refusal of what comes next is never read as "send it again".
-            throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${e instanceof Error ? e.message : String(e)}`);
+            throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, "")}. Do not send that transaction again`);
           }
         }),
       );

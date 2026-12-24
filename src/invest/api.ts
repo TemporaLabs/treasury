@@ -38,20 +38,25 @@ const MAY_HAVE_GONE_THROUGH = / It may have gone through: check before you send 
  * The API's error as the operator reads it. The client's own line about sending "it" again is put as what it is about,
  * the call: next to a transaction that was sent, it could be read as leave to send the transaction again.
  */
-export const apiSays = (e: { code: string; message: string }): string => `${e.code}: ${e.message.replace(MAY_HAVE_GONE_THROUGH, " The API may still have received this call.")}`;
+const apiSays = (e: { code: string; message: string }): string => `${e.code}: ${e.message.replace(MAY_HAVE_GONE_THROUGH, " The API may still have received this call.")}`;
 
 /** What is known of a hash handed to the API and not taken: with no answer, the API may have recorded it. */
 export const notRecorded = (r: Extract<Result<unknown>, { ok: false }>): string => (r.error.outcome === "unknown" ? "did not confirm that it recorded" : "did not record");
 
 /**
- * Why a call to the API did not answer as asked, as one line for the operator. Never contains a token. `again` says what
- * can be repeated after the API's wait: always a call to the API, never a bare "try again", which after a send could be
- * read as the transaction.
+ * An API error as shown once a transaction was sent: its code and trace, never its text. Text from outside may say to
+ * try again, and beside a sent transaction that could be read as leave to send it again.
  */
-export function failure(what: string, r: Extract<Result<unknown>, { ok: false }>, again = "Ask the API again"): Error {
+export const codeOf = (r: Extract<Result<unknown>, { ok: false }>): string => `${r.error.code}${r.traceId ? `, trace ${r.traceId}` : ""}`;
+
+/**
+ * Why a call to the API did not answer as asked, as one line for the operator. Never contains a token. Once a
+ * transaction was sent, use `codeOf` instead.
+ */
+export function failure(what: string, r: Extract<Result<unknown>, { ok: false }>): Error {
   const e = r.error;
   const stop = /[.!?]$/.test(e.message) ? "" : ".";
-  const retry = r.retryAfter !== undefined ? `${stop} ${again} in ${r.retryAfter} s.` : "";
+  const retry = r.retryAfter !== undefined ? `${stop} Ask the API again in ${r.retryAfter} s.` : "";
   const trace = r.traceId ? ` (trace ${r.traceId})` : "";
   return new Error(`${what}: ${apiSays(e)}${retry}${trace}`);
 }

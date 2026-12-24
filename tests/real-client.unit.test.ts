@@ -12,7 +12,7 @@ import { writeOwnerToken } from "../src/connect/owner-tokens.js";
 import { writeSession } from "../src/connect/session.js";
 import { mcpClient } from "../src/earn/api.js";
 import { buildCommands } from "../src/earn/commands.js";
-import { apiSays, tokenKeyFor } from "../src/invest/api.js";
+import { failure, tokenKeyFor } from "../src/invest/api.js";
 import { keptTokenWallet, noHttp } from "./fixtures/api.js";
 
 const OWNER = getAddress("0xabcdefabcdefabcdefabcdefabcdefabcdefabcd");
@@ -83,14 +83,14 @@ describe("a call that got no answer", () => {
     const r = await at(mcpClient(), "requests.steps.submit")(CALLS["requests.steps.submit"]![2], { ownerToken: "tok" });
     expect(r.error.outcome).toBe("unknown");
     expect(r.error.message).toMatch(AMBIGUOUS);
-    expect(apiSays(r.error)).toMatch(/^network_error: The requests\.steps\.submit call got no answer\. The API may still have received this call\.$/);
+    expect(failure("Asked", r).message).toMatch(/^Asked: network_error: The requests\.steps\.submit call got no answer\. The API may still have received this call\.$/);
   });
 
   it("`earn submit` says what is not known, and never to send the transaction again", async () => {
     const c = buildCommands({ mcp: mcpClient(), client: noHttp, wallet: () => keptTokenWallet(), now: () => NOW })["earn_submit"]!;
     const e = (await c.handler(c.inputSchema.parse({ request_id: "r", step_id: "s", tx_hash: HASH }) as never).catch((x: Error) => x)) as Error;
     expect(e.message).toBe(
-      `The API did not confirm that it recorded transaction ${HASH} for step s of request r: network_error: The requests.steps.submit call got no answer. The API may still have received this call. ` +
+      `The API did not confirm that it recorded transaction ${HASH} for step s of request r (network_error). ` +
         "Do not send the transaction again: read the request with `treasury earn request --request_id r`",
     );
   });

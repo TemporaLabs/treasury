@@ -16,11 +16,11 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
 - **A withdrawal no longer needs its vault to be listed.** When the Tempora API does not list a vault this client knows, because
   it is parked or its status could not be read, `earn quote --direction withdraw`, `earn prepare_withdraw`, `connect withdraw`
   and a plan's withdraw leg still work, with every check unchanged, and say so. Deposits stay refused.
-- **When the API gives no answer about a sent transaction, the message no longer reads as leave to send it again.** It says
-  that the API may still have received the call, that the transaction is not confirmed as recorded, and not to send the
-  transaction again. A wait the API asks for names what to repeat: the call to the API, never the transaction. The signing
-  pages say the same once your wallet has sent.
-- **Declining a step in the wallet says that this step was not sent**, not that nothing was: an earlier step may have been.
+- **After a transaction is sent, no message from a command reads as leave to send it again.** When the API does not record it, or
+  gives no answer, the message says so, gives the API's error code, and says not to send the transaction again. A wait the
+  API asks for is for handing over the same hash. `invest deposit` names the sent transaction whatever stops it afterwards,
+  and the signing pages say the same once your wallet has sent.
+- **Declining in the wallet says that this step was not sent**, not that nothing was: an earlier one may have been.
 - **A vault the API lists without a warning of its own is shown as a test vault** in `earn vaults` and before a deposit, as
   `connect` already did.
 

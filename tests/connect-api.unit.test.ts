@@ -253,7 +253,7 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     const run = acknowledged("connect_deposit", { amount_usdc: "1" });
     const p = await page();
     const reply = await p.post({ index: 0, hash: H(1) });
-    expect(String(reply["reason"])).toMatch(/the transaction was sent from your wallet \(0x0+1\), but the API did not record it: transfer_mismatch: that transaction is not this step\. Do not send it again.*`treasury earn submit --request_id req_1 --step_id s1 --tx_hash 0x0+1`/);
+    expect(String(reply["reason"])).toMatch(/the transaction was sent from your wallet \(0x0+1\), but the API did not record it \(transfer_mismatch\)\. Do not send it again.*`treasury earn submit --request_id req_1 --step_id s1 --tx_hash 0x0+1`/);
     const out = await run;
     expect(out["status"]).toBe("stopped");
     expect(out["txs"]).toMatchObject([{ hash: H(1) }]);
@@ -264,11 +264,30 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     const run = acknowledged("connect_deposit", { amount_usdc: "1" });
     const p = await page();
     const reply = await p.post({ index: 0, hash: H(1) });
-    expect(String(reply["reason"])).toMatch(/but the API did not confirm that it recorded it: network_error: The requests\.steps\.submit call got no answer\. The API may still have received this call\. Do not send it again: check it on /);
+    expect(String(reply["reason"])).toMatch(/but the API did not confirm that it recorded it \(network_error\)\. Do not send it again: check it on /);
     expect(String(reply["reason"])).not.toContain("before you send it again");
     const out = await run;
     expect(out["status"]).toBe("stopped");
     expect(String(out["reason"])).not.toMatch(/trying again|try again/);
+  });
+
+  it("the API's or the client's own words never sit beside a sent transaction, whatever they say", async () => {
+    api.refuseSubmit = { code: "signing_failed", message: "The owner did not sign: run the command again. Try again shortly.", outcome: "failed" };
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    for (const said of [String(reply["reason"]), String((await run)["reason"])]) {
+      expect(said).toContain("did not record it (signing_failed). Do not send it again");
+      expect(said).not.toMatch(/run the command again|try again|trying again/i);
+    }
+  });
+
+  it("a request that runs out after a step was sent says to check that transaction before starting a new deposit", async () => {
+    api.bend = (r, event) => (event === "start" ? r : Object.assign(r, { state: "requires_action", next: { kind: "expired" } }));
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    await p.post({ index: 0, hash: H(1) });
+    expect(String((await run)["reason"])).toMatch(new RegExp(`ran out before it was finished; .*first check on .* what transaction ${H(1)} did; only then start a new deposit`));
   });
 
   it("a wallet error after the send was asked for reads 'not confirmed sent', and names the request", async () => {

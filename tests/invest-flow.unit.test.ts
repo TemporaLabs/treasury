@@ -380,20 +380,23 @@ describe("a transfer the API gave no answer about", () => {
       submit: () => ({ ok: false, status: 0, error: { code: "network_error", message: "The requests.steps.submit call got no answer. It may have gone through: check before you send it again.", outcome: "unknown" } }),
     });
     const e = (await run(client, wallet([], signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x)) as Error;
-    expect(e.message).toMatch(/was sent from your wallet .*, but the API did not confirm that it recorded it: network_error: .* got no answer\. The API may still have received this call\. Do not send it again\. Check the transaction on BNB Chain/);
+    expect(e.message).toMatch(/was sent from your wallet .*, but the API did not confirm that it recorded it \(network_error\)\. Do not send it again\. Check the transaction on BNB Chain/);
     expect(e.message).not.toContain("before you send it again");
   });
 
-  it("sent and recorded, then a request that cannot be read: names the transaction and says not to send it again", async () => {
+  const recorded = () => request({ smartAccount: ACCOUNT, state: "processing", steps: [transfer({ state: "submitted", payload: false })] as never });
+  it.each<[string, () => unknown, RegExp]>([
+    ["the request cannot be read", () => ({ ok: false, status: 503, error: { code: "rate_limited", message: "Too many calls. Try again shortly.", outcome: "failed" }, retryAfter: 5 }), /could not be read \(rate_limited\)$/],
+    ["the request runs out", () => ({ ...recorded(), next: { kind: "expired" } }), /request req_1 ran out before it was finished; nothing more is sent for it\.$/],
+    ["the API answers something unknown", () => ({ ...recorded(), next: { kind: "novel" } }), /does not know \(novel\)/],
+    ["the request no longer matches the deposit", () => request({ smartAccount: ACCOUNT, steps: [transfer({ data: transferData(STRANGER, RAW_100) })] as never }), /refused.*not the smart account/],
+  ])("sent and recorded, then %s: names the transaction, and never says to run the command again", async (_n, status, why) => {
     readAccount = async () => ({ deployed: false });
-    const client = api([], {
-      deposit: () => request({ smartAccount: ACCOUNT, steps: [transfer()] as never }),
-      submit: () => request({ smartAccount: ACCOUNT, state: "processing", steps: [transfer({ state: "submitted", payload: false })] as never }),
-      status: () => ({ ok: false, status: 503, error: { code: "upstream_unavailable", message: "down", outcome: "failed" }, retryAfter: 5 }),
-    });
+    const client = api([], { deposit: () => request({ smartAccount: ACCOUNT, steps: [transfer()] as never }), submit: recorded, status });
     const e = (await run(client, wallet([], signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x)) as Error;
-    expect(e.message).toContain(`could not be read: upstream_unavailable: down. Ask the API again in 5 s. The transfer was sent from your wallet (transaction ${HASH}): do not send it again.`);
-    expect(e.message).not.toMatch(/try again/i);
+    expect(e.message).toContain(`The transfer was sent from your wallet (transaction ${HASH}). Do not send it again, and do not start the deposit again: read request req_1 with \`treasury invest request\`.`);
+    expect(e.message).toMatch(why);
+    expect(e.message).not.toMatch(/try again|run the command again/i);
   });
 });
 

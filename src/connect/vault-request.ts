@@ -22,7 +22,7 @@ import { DISCLOSURES } from "../disclosures.js";
 import { EARN } from "../config/earn.js";
 import { assetsAmount, chainOf, tickerOf, vaultLabel, verifiedTerms, warningsOf, type VaultProduct } from "../earn/api.js";
 import { describeStep, depositIntent, withdrawIntent, type WithdrawAmount } from "../earn/request.js";
-import { apiSays, failure, notRecorded } from "../invest/api.js";
+import { codeOf, failure, notRecorded } from "../invest/api.js";
 import { FINAL_STATES } from "../invest/flow.js";
 import { explorerTxUrl } from "../links.js";
 import { parseAmount } from "../units.js";
@@ -280,13 +280,13 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
       request = r.body;
       return undefined;
     }
-    return `the transaction was sent from your wallet (${hash}), but the API ${notRecorded(r)} it: ${apiSays(r.error).replace(/\.$/, "")}. Do not send it again: check it on ${CHAIN_INFO[leg.chainId].name}, then hand the hash to the API with \`treasury earn submit --request_id ${rid} --step_id ${stepId} --tx_hash ${hash}\` and read the request with ${read}`;
+    return `the transaction was sent from your wallet (${hash}), but the API ${notRecorded(r)} it (${codeOf(r)}). Do not send it again: check it on ${CHAIN_INFO[leg.chainId].name}, then hand the hash to the API with \`treasury earn submit --request_id ${rid} --step_id ${stepId} --tx_hash ${hash}\` and read the request with ${read}`;
   };
 
   /** Reads the request again and holds it to the intent; a refusal says nothing more was sent. */
   const refresh = async (): Promise<string | undefined> => {
     const r = await deps.call((m, ownerToken) => m.requests.get({ path: { requestId: rid } }, { ownerToken }));
-    if (!r.ok) return failure(`Request ${rid} could not be read`, r).message;
+    if (!r.ok) return `request ${rid} could not be read (${codeOf(r)})`;
     request = r.body;
     return undefined;
   };
@@ -385,7 +385,7 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
           return { ok: true, kind: "finished", reply: { finished: true, verdict: v } };
         }
         // The API decides what comes next: the next step to send, a wait, or a stop.
-        const stops = nextStops(request, read, `start a new ${leg.action}`);
+        const stops = nextStops(request, read, `first check on ${CHAIN_INFO[leg.chainId].name} what transaction ${hash} did; only then start a new ${leg.action}`);
         if (stops) return stop(stops, v.verified === "unverified" ? undefined : v);
         const n = nextOf(request);
         const nextReady = request.steps.find((x, j) => j > index && offered(request, x) && !sent.has(x.stepId));
