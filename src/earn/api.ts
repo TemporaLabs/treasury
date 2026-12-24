@@ -14,6 +14,7 @@ import type { Amount, Product, Request } from "@temporalabs/client";
 import { createMcpClient, type McpClient } from "@temporalabs/client/mcp";
 import { CHAIN_INFO, chainIdForKey, isSupportedChainId, supportedChainIds, type ChainKey, type SupportedChainId } from "../client.js";
 import { EARN } from "../config/earn.js";
+import { DISCLOSURES } from "../disclosures.js";
 import { INVEST } from "../config/invest.js";
 import { apiUrl, failure } from "../invest/api.js";
 import { linksFor } from "../links.js";
@@ -66,6 +67,12 @@ export function knownChain(chain: string | undefined, withSolana = false): Suppo
 
 /** A vault's contract address as typed: `0x` and 40 hex digits, in any case. */
 const VAULT_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/** The API's warnings; with none, the client's own first disclosure, so the operator is always told it is a test vault. */
+export const warningsOf = (p: Pick<Product, "warnings">): string[] => {
+  const said = (p.warnings ?? []).filter((w) => w.trim() !== "");
+  return said.length > 0 ? said : [DISCLOSURES.items[0]!];
+};
 
 /** The vault's share ticker, as the Tempora API names it (`vault.shareSymbol`). */
 export const tickerOf = (p: VaultProduct): string => p.vault.shareSymbol;

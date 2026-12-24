@@ -80,8 +80,8 @@ const LABEL: Record<LegState, string> = {
   wallet: "In your wallet",
   sent: "Sent · confirming",
   confirmed: "Confirmed",
-  declined: "Declined · nothing sent",
-  unprepared: "Couldn't prepare · nothing sent",
+  declined: "Declined in your wallet",
+  unprepared: "Couldn't prepare",
   partial: "Approved · deposit not sent",
   maybe: "May have been sent",
   failed: "Failed on chain",
@@ -270,11 +270,11 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
     if (hash) {
       // The wallet returned a hash: the transaction is out, whatever failed after.
       await reject(`sent, but the page could not finish checking it: ${text}`, { hash, index });
-      throw Object.assign(new Error(`Step ${leg.leg} was sent but not confirmed here. Look it up before doing anything else.`), { ended: true });
+      throw Object.assign(new Error(`Step ${leg.leg} was sent, but not confirmed here. Do not send it again: look it up first.`), { ended: true });
     }
     if (rejected(e)) {
       setLocal({ leg: leg.leg, phase: "declined" });
-      throw Object.assign(new Error("You declined it in your wallet. Nothing was sent."), { idle: true });
+      throw Object.assign(new Error("You declined this transaction in your wallet, so it was not sent."), { idle: true });
     }
     if (stage === "send") {
       await reject(`not confirmed sent: the wallet returned an error without a transaction hash; it may or may not have been sent: ${text}`);
@@ -290,7 +290,7 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
       );
     }
     setLocal({ leg: leg.leg, phase: "unprepared" });
-    throw Object.assign(new Error(`This page could not prepare step ${leg.leg}: ${text}. Nothing was sent.`), { idle: true, why: text });
+    throw Object.assign(new Error(`This page could not prepare step ${leg.leg}: ${text}. Nothing more was sent.`), { idle: true, why: text });
   }, []);
 
   /** Sends one call of the current leg; resolves with the process's reply, or undefined once the plan stopped here. */

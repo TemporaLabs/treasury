@@ -370,11 +370,11 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       const text = errText(e);
       // Once the wallet has returned a hash the transaction is out, whatever failed afterwards.
       if (hash) {
-        setPhase({ text: `Sent, but not confirmed here. Look it up before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Sent, but not confirmed here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash, index: next }));
       }
       // A "no" in the wallet sends nothing: the page stays open to confirm again or cancel.
-      if (rejected(e)) return setPhase({ text: "You declined it in your wallet. Nothing was sent. Confirm again, or cancel.", tone: "bad" });
+      if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not sent. Confirm again, or cancel.", tone: "bad" });
       // The wallet could not prepare it, most often for want of funds: fix that and try again here.
       if (stage === "estimate") {
         return setPhase({ text: `Your wallet could not prepare this transaction: ${text}.${shortfall ? ` ${shortfall}` : ""} Fix that and confirm again, or cancel.`, tone: "bad" });
@@ -693,10 +693,10 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
     } catch (e) {
       const text = errText(e);
       if (signature) {
-        setPhase({ text: `Sent, but not confirmed here. Look it up before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Sent, but not confirmed here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash: signature, index: 0 }));
       }
-      if (rejected(e)) return setPhase({ text: "You declined it in your wallet. Nothing was sent. Confirm again, or cancel.", tone: "bad" });
+      if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not sent. Confirm again, or cancel.", tone: "bad" });
       if (stage === "send") {
         setPhase({ text: `Your wallet returned an error without a signature, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity before running the command again.`, tone: "bad", done: true });
         return void (await reject(`the wallet returned an error without a signature; it may or may not have been sent: ${text}`));
