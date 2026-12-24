@@ -14,6 +14,8 @@ import { associatedTokenAccount } from "../src/solana/kvault.js";
 import { writeOwnerToken } from "../src/connect/owner-tokens.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { EXTRA_TO, keptTokenWallet, noHttp, standInApi, type StandIn } from "./fixtures/api.js";
+import { asDotted } from "./fixtures/dotted.js";
+import type { McpClient } from "@temporalabs/client/mcp";
 
 /**
  * `connect plan` (#155): one acknowledgement for several deposits and withdrawals, then each leg run in order
@@ -91,15 +93,17 @@ const plan = (args: Record<string, unknown>, d?: ConnectDeps) => cmd("connect_pl
 
 /** The stand-in API, with one tool held at a gate: how a test catches the flow mid-call. */
 const gatedApi = (hold: (name: string, input: any) => boolean, gate: Promise<void>, onHold?: () => void) =>
-  new Proxy(api.mcp, {
-    get: (t, name: string) => async (input: any, opts: any) => {
-      if (hold(name, input)) {
-        onHold?.();
-        await gate;
-      }
-      return (t as any)[name](input, opts);
-    },
-  });
+  asDotted<McpClient>(
+    new Proxy(api.flat, {
+      get: (t, name: string) => async (input: any, opts: any) => {
+        if (hold(name, input)) {
+          onHold?.();
+          await gate;
+        }
+        return (t as any)[name](input, opts);
+      },
+    }),
+  );
 
 /** Runs a leg's command, as `connect plan` gave it, through the command it names. */
 const runLeg = async (command: string, d?: ConnectDeps) => {

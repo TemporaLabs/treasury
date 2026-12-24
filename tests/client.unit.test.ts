@@ -107,10 +107,9 @@ describe("makeRateLimitedFetch — waits out a 429, reports everything else at o
     expect(slept).toEqual([500]);
   });
 
-  it("the sleep honours the transport's abort signal and hands back the last 429 — so viem reports a 429, never its timeout", async () => {
-    // viem's withTimeout ABORTS on its deadline and only rejects with TimeoutError if the fetch throws an
-    // abort error; a value returned after the abort is resolved as-is. A sleep that ignores the signal
-    // therefore turns every persistent 429 into "The request took too long to respond".
+  it("the sleep honours an abort signal and hands back the last 429", async () => {
+    // A caller can abort before the transport's own deadline. The wait must end with it and hand back the 429
+    // it already has. The deadline itself is the test below: there the wait ends just before viem's timer fires.
     let n = 0;
     const ac = new AbortController();
     const f = makeRateLimitedFetch(async () => (n++, res(429, { "retry-after": "10" })), (ms) => new Promise((r) => setTimeout(r, ms)));
@@ -169,8 +168,8 @@ describe("makePublicClient — a provider at its quota is reported as a 429, not
 
   it("a plain persistent 429 (no quota sentence) is waited out to the transport deadline and then reported as a 429 — never as a timeout", async () => {
     // The original shape: Retry-After 3 s × 5 would sleep 15 s, past viem's 10 s transport timeout;
-    // before, the caller got `TimeoutError` and the 429 never surfaced. Now the deadline aborts the
-    // sleep and the last 429 is what viem reports. Slow on purpose — the claim is about the deadline.
+    // before, the caller got `TimeoutError` and the 429 never surfaced. Now the wait ends just
+    // before the deadline and the last 429 is what viem reports. Slow on purpose — the claim is about the deadline.
     let hits = 0;
     const srv = createServer((_req, res) => { hits++; res.writeHead(429, { "retry-after": "3", "content-type": "text/plain" }); res.end("Too Many Requests"); });
     await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));

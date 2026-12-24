@@ -219,7 +219,7 @@ export async function drive(
             ? // The wallet's own view of the transaction is not read here: the API reads the chain itself, at this hash.
               ({ kind: "transaction", txHash: value as Hex, wallet: null } as const)
             : ({ kind: "signature", signature: value } as const);
-        const r = await call((cl, token) => cl.submit({ path: { requestId: request.requestId, stepId: step.stepId }, body }, { ownerToken: token }));
+        const r = await call((cl, token) => cl.requests.steps.submit({ path: { requestId: request.requestId, stepId: step.stepId }, body }, { ownerToken: token }));
         if (!r.ok) {
           if (kind === "send") {
             throw new Error(
@@ -239,7 +239,7 @@ export async function drive(
     // Nothing for the wallet: the request is settling (a transfer landing, a withdrawal running). Read it again.
     if (deps.now() >= watchUntil) return { request, settled: false, acted };
     await deps.sleep(deps.pollMs);
-    const r = await call((cl, token) => cl.status({ path: { requestId: request.requestId } }, { ownerToken: token }));
+    const r = await call((cl, token) => cl.requests.get({ path: { requestId: request.requestId } }, { ownerToken: token }));
     if (!r.ok) throw failure(`Request ${request.requestId} could not be read`, r);
     request = r.body;
   }

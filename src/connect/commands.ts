@@ -1008,7 +1008,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     // because the plan's page cannot ask the wallet to sign one in the middle of a leg.
     const api = session && evmPending ? ownerApi(session) : undefined;
     if (api) {
-      const r = await api.call((m, ownerToken) => m.positions({}, { ownerToken })).catch((e: unknown) => ({ ok: false as const, thrown: e }));
+      const r = await api.call((m, ownerToken) => m.positions.list({}, { ownerToken })).catch((e: unknown) => ({ ok: false as const, thrown: e }));
       if (!r.ok) {
         const why = "thrown" in r ? (r.thrown instanceof Error ? r.thrown.message : String(r.thrown)) : apiFailure("The Tempora API sign-in did not complete", r).message;
         await api.pageOpen({ ok: false, reason: why });

@@ -18,6 +18,7 @@ import { writeSession } from "../src/connect/session.js";
 import { BNB_USDT, BNB_USDT_ASSET_ID } from "../src/invest/chain.js";
 import { INVEST } from "../src/config/invest.js";
 import type { Answer, StepView, WalletAsk } from "../src/invest/page.js";
+import { asDotted } from "./fixtures/dotted.js";
 
 const OWNER = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
 const ACCOUNT = getAddress("0x2222222222222222222222222222222222222222");
@@ -52,18 +53,18 @@ const transfer = (o: { state?: string; to?: string; data?: string; value?: strin
 type Log = string[];
 
 /** A stand-in API: answers each operation from the test's own table, and logs every call. */
-function api(log: Log, handlers: Partial<Record<keyof Client, (input: any) => unknown>>): Client {
+function api(log: Log, handlers: Partial<Record<string, (input: any) => unknown>>): Client {
   const ok = (body: unknown) => ({ ok: true, status: 200, body });
-  return new Proxy({} as Client, {
+  return asDotted<Client>(new Proxy({}, {
     get: (_t, name: string) => async (input: any) => {
       log.push(`api:${name}${input?.path?.stepId ? `:${input.path.stepId}` : ""}`);
       if (name === "products") return ok({ products: [product, { ...product, id: "a-vault", kind: "vault" }] });
-      const h = handlers[name as keyof Client];
+      const h = handlers[name];
       if (!h) throw new Error(`unexpected call ${name}`);
       const v = h(input) as any;
       return v && v.ok === false ? v : ok(v);
     },
-  });
+  }));
 }
 
 /** A stand-in wallet: logs what it is asked, answers from the test's own function. */

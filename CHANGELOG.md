@@ -4,21 +4,43 @@ All notable changes to Agent Treasury are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 Pre-1.0, minor versions may change tool names, schemas and behaviour.
 
-## [v0.2.1] - Unreleased
+## [v0.2.1] - 2026-12-24
 
 ### Fixed
+- **`earn` and `connect` work against the current Tempora API again.** The API renamed its MCP tools
+  (`products_list`, `quotes_create`, `requests_get`, ...), and the client in v0.2.0 calls the old names, so
+  every `earn` and `connect` call that reads the API was refused with `not_found: There is no tool by that name`.
+  `invest` was not affected.
 - **`invest withdraw` ignores an idle figure that is not a finite number.** An `idleUsd` of `Infinity` or `NaN` from the
   API is no longer used to read the chain balance or to add a USDT holding, so the withdrawal is refused as if the
   account held nothing, and nothing is signed or sent.
 
+### Security
+- **`viem` 2.58.15**, which brings `ws` 8.23.1. The `ws` 8.21.0 that v0.2.0 installs with npm is affected by
+  [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr). The bundled CLI and the plugin do not
+  include `ws`.
+- The connect page's lockfile moves `zod` to 4.6.7, past
+  [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). No `zod` code is in the built page, in this
+  release or the last one. The new Privy version also no longer brings the older `x402` package.
+- Development only: `vite` 8.4.5, `axios` 1.23.0, `es-toolkit` 1.53.1 and `semver` 7.8.6 in the lockfiles; `hono` is no
+  longer installed.
+
 ### Changed
-- **`@temporalabs/client` 0.2.4**, pinned exactly (v0.2.0 used 0.2.1). It is generated from API 0.2.4: the agent's run
-  calls are replaced by agent interaction calls, and every other call is unchanged. Treasury calls none of the agent
-  calls, and the client's checks before signing are unchanged. When a call to the API gets no answer, the client's
-  message now says if the connection was refused or its timeout ran out.
+- **`@temporalabs/client` 0.2.6**, pinned exactly (v0.2.0 used 0.2.1). Every client call is now named by group
+  (`products.list`, `deposits.prepare`, `requests.steps.submit`, ...), and Treasury calls the new names; what each call
+  sends and returns is unchanged. The agent's run calls are replaced by agent interaction calls, which Treasury does
+  not use, and the client's checks before signing are unchanged. When a call to the API gets no answer, the client's
+  message now says if the connection was refused or its timeout ran out, and, for a call that may have reached the API,
+  to check before sending it again.
+- **The connect page builds with Privy 3.54.0** (was 3.51.4), and with `@solana-program/system` 0.10.0 and
+  `@solana-program/token` 0.9.0 declared, the versions it already used.
+- **TypeScript 7.1.2** builds the library, the scripts and the connect page (was 7.0.2).
+- A read that an RPC keeps rate-limiting stops waiting just before its 10-second deadline, so it is still reported as
+  rate-limited and not as a timeout with the new `viem`.
 - The holdings lookup that `invest withdraw` uses is shared between the command and the balance check; behaviour is
   unchanged.
-- CI: the types job no longer persists checkout credentials.
+- CI: the types job no longer persists checkout credentials; a draft pull request runs only the quick checks, and the
+  full suite runs once it is ready for review; dependency pull requests move to the open release branch on a schedule.
 - Documentation: the architecture guides' history line notes the move to `docs/architecture/` in v0.2.0.
 - Documentation: smart-contract wallets are not supported. The Tempora API's sign-in now accepts only a signature
   made with the account's own key. `connect wallet`'s local check is unchanged.

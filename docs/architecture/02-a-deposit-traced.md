@@ -62,7 +62,7 @@ The agent posts the text, the operator says yes, and the agent runs the same com
 described again from the API's listing now; `checkAckDigest` refuses a missing, expired or different digest (a vault,
 an amount or terms that changed since), and the pending acknowledgement is deleted, so it opens one page only.
 
-`runVault` starts the request: `startVaultCore` calls the API's `deposit` with the amount and the terms version and
+`runVault` starts the request: `startVaultCore` calls the API's `deposits.prepare` with the amount and the terms version and
 sha256, then holds the whole request to the intent with `checkSteps` from `@temporalabs/client`. A request that
 fails the check is cancelled and nothing opens. The API's `next` then decides when the first step may be sent: while
 it says `wait`, the request is read and checked again; a stop, or no offer in time, cancels it. Once the first step
@@ -74,8 +74,8 @@ call; step 2, the deposit, is `waiting` and has nothing to send yet.
 
 When the operator confirms, the page reads the step again from `/info` and asks the wallet to send exactly its
 destination, data and value. It posts the hash to `/result`. `accept` in `startVaultCore` takes one step at a time:
-the hash goes on record first, then to the API (`submit`), which reads the chain at that hash. The request is read
-again (`status`) and checked again with `checkSteps` until step 1 has landed and the API's `next` says to send step
+the hash goes on record first, then to the API (`requests.steps.submit`), which reads the chain at that hash. The request is read
+again (`requests.get`) and checked again with `checkSteps` until step 1 has landed and the API's `next` says to send step
 2, which is `ready`: the deposit, into the vault, paying the shares to the connected account, for exactly the
 amount. Only then is it offered on the page. A `next` that is a stop, or one this client does not know, ends the
 flow. A step the API puts up again after it was sent is refused, never sent twice; a hash the page could not hand
