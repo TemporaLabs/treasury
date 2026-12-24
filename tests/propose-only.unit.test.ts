@@ -161,9 +161,9 @@ describe("with the setting on", () => {
 });
 
 describe("preparing again", () => {
-  it("every command that prepares a deposit or a withdrawal says it replaces an earlier unsigned one, and no other does", () => {
+  it("every command that prepares a deposit or a withdrawal (a plan, for each leg) says it replaces an earlier unsigned one, and no other does", () => {
     const say = Object.entries(TOOLS).filter(([, c]) => /PREPARING AGAIN REPLACES/.test(c.description)).map(([k]) => k).sort();
-    expect(say).toEqual(["connect_deposit", "connect_withdraw", "earn_prepare_deposit", "earn_prepare_withdraw", "invest_deposit", "invest_withdraw"]);
+    expect(say).toEqual(["connect_deposit", "connect_plan", "connect_withdraw", "earn_prepare_deposit", "earn_prepare_withdraw", "invest_deposit", "invest_withdraw"]);
     for (const t of say) expect(TOOLS[t as keyof typeof TOOLS]!.description, t).toMatch(/the money could then move twice: have the operator close any earlier signing page or wallet prompt first/);
   });
 });

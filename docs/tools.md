@@ -283,8 +283,8 @@ only to the vault's asset, for exactly the amount, with the vault as spender; th
 the vault, for exactly the amount, paying the shares to the connected wallet. A request that fails
 the check hands nothing out, and the refusal names it so it can be cancelled with `earn_request`.
 
-**Preparing again replaces an earlier request.** A new request cancels an earlier one of the same kind, for the same
-wallet and the same vault, that was still waiting to be signed, even one prepared in another session. The answer does
+**Preparing again replaces an earlier request.** On an EVM chain, a new request cancels an earlier one of the same kind,
+for the same wallet and the same vault, that was still waiting to be signed, even one prepared in another session. The answer does
 not name the one it replaced. What that one already put in front of a wallet can still be confirmed there, and the
 money could then move twice: close any earlier signing page or wallet prompt first.
 
@@ -518,6 +518,10 @@ leg on its vault and the last: one after an earlier deposit into or withdrawal f
 refused, and so is any leg on a vault after its withdrawal of `all`. Each leg's receiver is the
 connected account of its family (EVM or Solana), so a plan with legs in both needs both wallets
 connected. Every leg is described as its own `connect deposit` or `connect withdraw` would be.
+
+Each EVM leg starts its own request when it runs, which replaces an earlier one of the same kind for that vault still
+waiting to be signed. Close any earlier signing page or wallet prompt before running the plan: a transaction confirmed
+there can still go through, and the money would move twice.
 
 Without `--ack` it returns
 
