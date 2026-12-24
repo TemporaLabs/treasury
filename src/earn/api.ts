@@ -10,12 +10,14 @@
  * another deployment, and one sign-in serving both of the API's doors.
  */
 import { createHash } from "node:crypto";
-import type { Amount, Product } from "@temporalabs/client";
+import type { Amount, Product, Request } from "@temporalabs/client";
 import { createMcpClient, type McpClient } from "@temporalabs/client/mcp";
 import { CHAIN_INFO, chainIdForKey, isSupportedChainId, supportedChainIds, type ChainKey, type SupportedChainId } from "../client.js";
 import { EARN } from "../config/earn.js";
 import { INVEST } from "../config/invest.js";
 import { apiUrl, failure } from "../invest/api.js";
+import { linksFor } from "../links.js";
+import { listVaults } from "../registry.js";
 import { parseAmount } from "../units.js";
 
 /** The API's MCP endpoint: `/mcp` on the API's own host. */
@@ -93,6 +95,51 @@ const listedOn = (listed: readonly VaultProduct[], on: SupportedChainId | undefi
   `the vaults the Tempora API lists${on === undefined ? "" : ` on ${CHAIN_INFO[on].key}`}: ${listing(listed, on)}`;
 const vaultsOf = (products: readonly Product[]) => products.filter((p): p is VaultProduct => p.kind === "vault" && p.vault !== undefined);
 
+/** The status shown for a vault the API does not list now, whose record is this client's own registry row. */
+const UNLISTED = "unlisted";
+
+/** What a withdrawal from a vault the API does not list now says of it, or undefined for a listed one. */
+export const unlistedNote = (p: VaultProduct): string | undefined =>
+  (p.status as string) === UNLISTED
+    ? `The Tempora API does not list ${vaultLabel(p)} now: it is parked, or its status could not be read. It takes no deposits. A withdrawal is still possible, and its steps are checked against the vault details that ship with this client.`
+    : undefined;
+
+/**
+ * The registry's own record of the one EVM vault `ref` names (its ticker, its contract address, or its CAIP-10 id), for
+ * a WITHDRAWAL from a vault the API does not list now. The contract, chain, asset and decimals a step is held to are the
+ * shipped row's, never the caller's or the API's. A vault with no row, or an address with a row on more than one chain,
+ * has none. It carries no terms, so no deposit can be made from it.
+ */
+function registryVault(ref: string, chainId: SupportedChainId | undefined): VaultProduct | undefined {
+  const caip10 = (v: { chainId: SupportedChainId; address: string }) => `${caip2Of(v.chainId)}:${v.address}`;
+  const same = (a: string) => a.toLowerCase() === ref.toLowerCase();
+  const rows = listVaults().filter((v) => (chainId === undefined || v.chainId === chainId) && (same(v.symbol) || same(v.address) || same(caip10(v))));
+  const v = rows[0];
+  if (v === undefined || rows.length > 1) return undefined;
+  const p = {
+    // The API takes a vault's CAIP-10 id as a `product`: its own id for a vault it does not list is not known here.
+    id: caip10(v),
+    kind: "vault",
+    name: v.name,
+    status: UNLISTED,
+    tokens: [v.asset.symbol],
+    gates: [],
+    vault: { standard: "erc4626", chain: caip2Of(v.chainId), vaultAddress: v.address, assetAddress: v.asset.address, assetDecimals: v.asset.decimals, shareDecimals: v.shareDecimals, shareSymbol: v.symbol },
+    vaultLinks: { explorer: linksFor(v).explorer, venue: null },
+  } as unknown as VaultProduct;
+  return { ...p, warnings: [unlistedNote(p)!, v.warning] };
+}
+
+/**
+ * The registry vault a WITHDRAWAL request read again takes from, when the API does not list it: the row at the contract
+ * its one step calls, on that step's chain. The step is then checked against that row like any other.
+ */
+export function registryVaultOf(r: Request): VaultProduct | undefined {
+  const step = r.steps[0] as { chainId?: string; payload?: { to?: string } } | undefined;
+  if (r.action !== "withdraw" || r.steps.length !== 1 || step?.chainId === undefined || step.payload?.to === undefined) return undefined;
+  return registryVault(`${step.chainId}:${step.payload.to}`, undefined);
+}
+
 /** A vault the API answered with, refused when it is on another chain than the one named, or on one this client does not support. */
 function onNamedChain(vp: VaultProduct, vault: string, chain: string | undefined, chainId: SupportedChainId | undefined, others: () => string): VaultProduct {
   const its = chainOf(vp);
@@ -112,8 +159,11 @@ function onNamedChain(vp: VaultProduct, vault: string, chain: string | undefined
  * address (any case, and with `chain` as its CAIP-10 id), or its CAIP-10 id; the API decides which vault that is. With none, `chain`'s default (or the
  * default chain's), asked for by its CAIP-10 id. A default the API does not know is refused, never replaced by another
  * vault, and so is a product that is not a vault. A vault on one chain named with another `chain` is refused.
+ *
+ * `exit`: for a withdrawal, a vault the API does not list (a 404, nothing else) is taken from this client's registry when
+ * it has a row there, so a holder can leave a parked vault. Every other use refuses it.
  */
-export async function vaultProduct(mcp: McpClient, vault: string | undefined, chain: string | undefined, withSolana = false): Promise<VaultProduct> {
+export async function vaultProduct(mcp: McpClient, vault: string | undefined, chain: string | undefined, withSolana = false, exit = false): Promise<VaultProduct> {
   const chainId = knownChain(chain, withSolana);
   const key = (chain ?? EARN.defaultChain) as ChainKey;
   const defaultId = () => `${caip2Of(chainIdForKey(key)!)}:${EARN.defaultVaultAddressByChain[key]}`;
@@ -132,6 +182,15 @@ export async function vaultProduct(mcp: McpClient, vault: string | undefined, ch
   if (!r.ok && r.status === 404 && vault !== undefined && id !== vault) r = await mcp.products.get({ path: { id: vault } });
   if (!r.ok) {
     if (r.status !== 404) throw failure(`The vault ${vault ?? `default on ${key}`} could not be read from the Tempora API`, r);
+    const own = registryVault(vault ?? id, chainId);
+    if (own && exit) return own;
+    if (own) {
+      const on = `--vault ${vaultLabel(own)} --chain ${chainOf(own).chain}`;
+      throw new Error(
+        `refused: the Tempora API does not list ${vaultLabel(own)} now: it is parked, or its status could not be read, and it takes no deposits. ` +
+          `A withdrawal is still possible: \`treasury earn quote --direction withdraw ${on}\` shows the position and what can be withdrawn now, and \`treasury earn prepare_withdraw ${on}\` or \`treasury connect withdraw ${on}\` withdraws it`,
+      );
+    }
     if (vault === undefined) {
       throw new Error(`refused: the default vault on ${key} (${EARN.defaultVaultAddressByChain[key]}) is not listed by the Tempora API now; run \`treasury earn vaults\` and name a listed vault with --vault`);
     }
@@ -153,15 +212,18 @@ export async function vaultProduct(mcp: McpClient, vault: string | undefined, ch
 
 /**
  * The vault at contract address `address`, among the vaults the API lists: how a plan's leg, recorded by its vault's
- * address, finds that vault again. An address no listed vault has, or more than one has on `chain`, is refused.
+ * address, finds that vault again. An address no listed vault has, or more than one has on `chain`, is refused; for a
+ * withdrawal (`exit`), one the API does not list is taken from this client's registry, as `vaultProduct` does.
  */
-export function listedVault(products: readonly Product[], address: string, chain: string | undefined, withSolana = false): VaultProduct {
+export function listedVault(products: readonly Product[], address: string, chain: string | undefined, withSolana = false, exit = false): VaultProduct {
   const chainId = knownChain(chain, withSolana);
   const listed = vaultsOf(products);
   if (!VAULT_ADDRESS.test(address)) throw new Error(`refused: a plan leg names its vault by contract address, and "${address}" is not one; make the plan again with \`connect plan --legs\``);
   const matches = listed.filter((p) => p.vault.vaultAddress.toLowerCase() === address.toLowerCase());
   const scoped = chainId === undefined ? matches : matches.filter((p) => chainOfCaip2(p.vault.chain) === chainId);
   if (scoped.length === 0) {
+    const own = exit ? registryVault(address, chainId) : undefined;
+    if (own) return own;
     if (matches[0] !== undefined) return onNamedChain(matches[0], address, chain, chainId, () => listing(listed, chainId));
     throw new Error(`refused: no vault the Tempora API lists has the address ${address}; ${listedOn(listed, chainId)}`);
   }
