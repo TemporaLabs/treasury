@@ -358,16 +358,36 @@ describe("the smart account's owner", () => {
     const refused = async (account: string, why: RegExp) => {
       const { out, asked } = await deposit(account);
       expect((out as Error).message).toMatch(why);
-      expect((out as Error).message).toMatch(/Nothing was sent or authorized/);
+      expect((out as Error).message).toMatch(/No USDT was sent/);
+      expect((out as Error).message).not.toMatch(/enrolment|authorized/);
       expect(asked).toEqual([]);
     };
-    await refused(STRANGER, /could not verify that smart account .* nothing is wrong with your wallet.*you can still withdraw it with `treasury invest withdraw`/);
+    await refused(STRANGER, /could not verify that smart account .* Nothing is wrong with your wallet.*you can still withdraw it with `treasury invest withdraw`/);
     readAccount = async () => ({ deployed: true, rootValidator: ROOT, owner: STRANGER });
     await refused(ACCOUNT, /does not show the connected wallet .* as the owner/);
     readAccount = async () => ({ deployed: true, rootValidator: `0x01${"99".repeat(20)}`, owner: OWNER });
     await refused(ACCOUNT, /does not show the connected wallet .* as the owner/);
     readAccount = async () => { throw new Error("HTTP 503 from the node"); };
     await refused(ACCOUNT, /could not be read from BNB Chain/);
+  }, 60_000);
+});
+
+describe("a first deposit refused after the enrolment was signed", () => {
+  it.each([
+    ["the chain cannot be read", ACCOUNT, async () => { throw new Error("503"); }],
+    ["the chain shows another owner", ACCOUNT, async () => ({ deployed: true, rootValidator: ROOT, owner: STRANGER }) as OnChain],
+    ["the account was not made for this owner", STRANGER, async () => ({ deployed: false }) as OnChain],
+  ])("says no USDT was sent, and that the enrolment was signed: %s", async (_n, account, read) => {
+    readAccount = read;
+    const log: Log = [];
+    const client = api(log, {
+      deposit: () => request({ steps: [enrol(), transfer({ state: "waiting", payload: false })] as never }),
+      submit: () => request({ smartAccount: account, steps: [enrol("completed"), transfer({ data: transferData(account, RAW_100) })] as never }),
+    });
+    const e = await run(client, wallet(log, signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x);
+    expect((e as Error).message).toMatch(/^refused: .*No USDT was sent\. You did sign the enrolment just now/);
+    expect((e as Error).message).not.toMatch(/authorized|nothing was signed/i);
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_bytes"]);
   }, 60_000);
 });
 
