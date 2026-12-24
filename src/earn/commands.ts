@@ -50,7 +50,7 @@ import { readSession } from "../connect/session.js";
 import { apiClient, apiUrl, failure, notConnected, withOwner } from "../invest/api.js";
 import { ownerWallet, type OwnerWallet, type WalletDeps } from "../invest/flow.js";
 import { EARN } from "../config/earn.js";
-import { assetsAmount, chainOf, knownChain, mcpClient, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, type VaultProduct } from "./api.js";
+import { assetsAmount, chainOf, knownChain, mcpClient, registryVaultOf, unlistedNote, vaultLabel, vaultNamed, vaultProduct, vaultProducts, verifiedTerms, type VaultProduct } from "./api.js";
 import { ownerRunsIt, PageRefused } from "../propose-only.js";
 import { checkedSteps, depositIntent, intentOf, nextStep, offerOf, SIGNER_RULES, uncheckedSteps, withdrawIntent, type Offer, type WithdrawAmount } from "./request.js";
 import { parseAmount } from "../units.js";
@@ -284,7 +284,9 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
   const now = deps.now ?? Date.now;
   const mcp = () => deps.mcp ?? mcpClient();
   const products = (m: McpClient) => vaultProducts(m);
-  const resolve = (m: McpClient, vault: string | undefined, c: string | undefined) => vaultProduct(m, vault, c, listSolanaVaults().length > 0);
+  const resolve = (m: McpClient, vault: string | undefined, c: string | undefined, exit = false) => vaultProduct(m, vault, c, listSolanaVaults().length > 0, exit);
+  /** Said of a vault the API does not list now, in every answer about a withdrawal from it. */
+  const unlisted = (p: VaultProduct) => (unlistedNote(p) !== undefined ? { note: unlistedNote(p) } : {});
 
   /**
    * The connected wallet: the only owner the API reads act for. An `account`, when given, must be it; a refusal is
@@ -339,6 +341,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       chainId: c.chainId,
       ...(kind === "deposit" ? commitsMoney(p) : {}),
       ...vaultNamed(p),
+      ...unlisted(p),
       account: owner,
       requestId: r.requestId,
       state: r.state,
@@ -355,7 +358,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
    */
   const view = (r: Request, all: readonly Product[], owner: Address) => {
     const base = { requestId: r.requestId, action: r.action, state: r.state, expiresAt: r.expiresAt };
-    const found = all.find((x): x is VaultProduct => x.id === r.chose.product && x.kind === "vault" && x.vault !== undefined);
+    const found = all.find((x): x is VaultProduct => x.id === r.chose.product && x.kind === "vault" && x.vault !== undefined) ?? registryVaultOf(r, all);
     const intent = found ? intentOf(r, found, owner) : undefined;
     if (!found || !intent) {
       return {
@@ -375,6 +378,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
     return {
       ...base,
       ...vaultNamed(found),
+      ...unlisted(found),
       chain: c.chain,
       chainId: c.chainId,
       ...(ready && r.action === "deposit" ? commitsMoney(found) : {}),
@@ -563,7 +567,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       // CONSTRUCTION; a swapped route is then wrong about the REQUEST, which the handler test catches.
       return json(
         await asOwner(owner, async (m, call) => {
-          const p = await resolve(m, symbol, chain);
+          const p = await resolve(m, symbol, chain, direction === "withdraw");
           const amount = amount_usdc === undefined ? undefined : assetsAmount(p, amount_usdc);
           if (direction === "deposit") {
             const q = await call((c, ownerToken) => c.quotes.create({ body: { product: p.id, action: "deposit", amount: amount!.amount } }, { ownerToken }));
@@ -590,6 +594,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           return {
             direction: "withdraw" as const,
             ...onProduct(p),
+            ...unlisted(p),
             account: owner,
             ...(amount ? { amount: amountOut(amount.raw, p.vault.assetDecimals) } : {}),
             position: w.position,
@@ -690,7 +695,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       const owner = connectedOwner(account, chain);
       return json(
         await asOwner(owner, async (m, call) => {
-          const p = await resolve(m, symbol, chain);
+          const p = await resolve(m, symbol, chain, true);
           const form: { body: WithdrawBody["amount"]; intent: WithdrawAmount } =
             amount_usdc !== undefined
               ? (() => {

@@ -66659,6 +66659,33 @@ function createMcpClient(opts) {
   return mcpClientFor(opts, TOOLS);
 }
 
+// src/links.ts
+var EXPLORER = {
+  8453: "https://basescan.org/address/",
+  42161: "https://arbiscan.io/address/",
+  4663: "https://robinhoodchain.blockscout.com/address/",
+  1: "https://etherscan.io/address/",
+  143: "https://monadscan.com/address/"
+};
+var MORPHO_APP_CHAIN = { 8453: "base" };
+var MORPHO_LISTED = /* @__PURE__ */ new Set(["0x040fCA12673778FEED5DA7b2ccFbbAb0cc0134Cf"]);
+var APP = {
+  "morpho-v2": (chainId, address3) => MORPHO_APP_CHAIN[chainId] && MORPHO_LISTED.has(address3) ? `https://app.morpho.org/${MORPHO_APP_CHAIN[chainId]}/vault/${address3}` : void 0
+};
+function linksFor(vault) {
+  const explorer = EXPLORER[vault.chainId];
+  if (explorer === void 0) throw new Error(`no block explorer is recorded for chain ${vault.chainId}; add it to EXPLORER in src/links.ts`);
+  const links = { explorer: `${explorer}${vault.address}` };
+  const app = APP[vault.chassis]?.(vault.chainId, vault.address);
+  if (app) links.app = app;
+  return links;
+}
+function explorerTxUrl(chainId, hash4) {
+  const explorer = EXPLORER[chainId];
+  if (explorer === void 0) throw new Error(`no block explorer is recorded for chain ${chainId}; add it to EXPLORER in src/links.ts`);
+  return `${explorer.replace(/address\/$/, "tx/")}${hash4}`;
+}
+
 // src/earn/api.ts
 var mcpUrl = () => new URL("/mcp", apiUrl()).toString();
 var mcpClient = () => createMcpClient({ url: mcpUrl(), timeoutMs: INVEST.apiTimeoutMs });
@@ -66698,6 +66725,34 @@ function listing(listed, on) {
 }
 var listedOn = (listed, on) => `the vaults the Tempora API lists${on === void 0 ? "" : ` on ${CHAIN_INFO[on].key}`}: ${listing(listed, on)}`;
 var vaultsOf = (products) => products.filter((p) => p.kind === "vault" && p.vault !== void 0);
+var UNLISTED = "unlisted";
+var unlistedNote = (p) => p.status === UNLISTED ? `The Tempora API does not list ${vaultLabel(p)} now: it is parked, or its status could not be read. It takes no deposits. A withdrawal is still possible, and its steps are checked against the vault details that ship with this client.` : void 0;
+function registryVault(ref, chainId) {
+  const caip10 = (v2) => `${caip2Of(v2.chainId)}:${v2.address}`;
+  const same4 = (a) => a.toLowerCase() === ref.toLowerCase();
+  const rows = listVaults().filter((v2) => (chainId === void 0 || v2.chainId === chainId) && (same4(v2.symbol) || same4(v2.address) || same4(caip10(v2))));
+  const v = rows[0];
+  if (v === void 0 || rows.length > 1) return void 0;
+  const p = {
+    // The API takes a vault's CAIP-10 id as a `product`: its own id for a vault it does not list is not known here.
+    id: caip10(v),
+    kind: "vault",
+    name: v.name,
+    status: UNLISTED,
+    tokens: [v.asset.symbol],
+    gates: [],
+    vault: { standard: "erc4626", chain: caip2Of(v.chainId), vaultAddress: v.address, assetAddress: v.asset.address, assetDecimals: v.asset.decimals, shareDecimals: v.shareDecimals, shareSymbol: v.symbol },
+    vaultLinks: { explorer: linksFor(v).explorer, venue: null }
+  };
+  return { ...p, warnings: [unlistedNote(p), v.warning] };
+}
+function registryVaultOf(r, all) {
+  const step = r.steps[0];
+  if (r.action !== "withdraw" || r.steps.length !== 1 || step?.chainId === void 0 || step.payload?.to === void 0) return void 0;
+  const called = `${step.chainId}:${step.payload.to}`;
+  if (vaultsOf(all).some((p) => `${p.vault.chain}:${p.vault.vaultAddress}`.toLowerCase() === called.toLowerCase())) return void 0;
+  return registryVault(called, void 0);
+}
 function onNamedChain(vp, vault, chain, chainId, others) {
   const its = chainOf(vp);
   if (chainId !== void 0 && its.chainId !== chainId) {
@@ -66710,7 +66765,7 @@ function onNamedChain(vp, vault, chain, chainId, others) {
   if (its.chainId === null) throw new Error(`refused: ${vaultLabel(vp)} is on ${its.caip2}, a chain this client does not support`);
   return vp;
 }
-async function vaultProduct(mcp, vault, chain, withSolana = false) {
+async function vaultProduct(mcp, vault, chain, withSolana = false, exit = false) {
   const chainId = knownChain(chain, withSolana);
   const key = chain ?? EARN.defaultChain;
   const defaultId = () => `${caip2Of(chainIdForKey(key))}:${EARN.defaultVaultAddressByChain[key]}`;
@@ -66726,6 +66781,14 @@ async function vaultProduct(mcp, vault, chain, withSolana = false) {
   if (!r.ok && r.status === 404 && vault !== void 0 && id !== vault) r = await mcp.products.get({ path: { id: vault } });
   if (!r.ok) {
     if (r.status !== 404) throw failure3(`The vault ${vault ?? `default on ${key}`} could not be read from the Tempora API`, r);
+    const own2 = registryVault(vault ?? id, chainId);
+    if (own2 && exit) return own2;
+    if (own2) {
+      const on = `--vault ${vaultLabel(own2)} --chain ${chainOf(own2).chain}`;
+      throw new Error(
+        `refused: the Tempora API does not list ${vaultLabel(own2)} now: it is parked, or its status could not be read, and it takes no deposits. A withdrawal is still possible: \`treasury earn quote --direction withdraw ${on}\` shows the position and what can be withdrawn now, and \`treasury earn prepare_withdraw ${on}\` or \`treasury connect withdraw ${on}\` withdraws it`
+      );
+    }
     if (vault === void 0) {
       throw new Error(`refused: the default vault on ${key} (${EARN.defaultVaultAddressByChain[key]}) is not listed by the Tempora API now; run \`treasury earn vaults\` and name a listed vault with --vault`);
     }
@@ -66742,13 +66805,15 @@ async function vaultProduct(mcp, vault, chain, withSolana = false) {
   const listed = chainId !== void 0 && chainOf(vp).chainId !== chainId ? await hint() : void 0;
   return onNamedChain(vp, vault ?? id, chain, chainId, () => listed ? listing(listed, chainId) : "none");
 }
-function listedVault(products, address3, chain, withSolana = false) {
+function listedVault(products, address3, chain, withSolana = false, exit = false) {
   const chainId = knownChain(chain, withSolana);
   const listed = vaultsOf(products);
   if (!VAULT_ADDRESS.test(address3)) throw new Error(`refused: a plan leg names its vault by contract address, and "${address3}" is not one; make the plan again with \`connect plan --legs\``);
   const matches = listed.filter((p) => p.vault.vaultAddress.toLowerCase() === address3.toLowerCase());
   const scoped = chainId === void 0 ? matches : matches.filter((p) => chainOfCaip2(p.vault.chain) === chainId);
   if (scoped.length === 0) {
+    const own2 = exit ? registryVault(address3, chainId) : void 0;
+    if (own2) return own2;
     if (matches[0] !== void 0) return onNamedChain(matches[0], address3, chain, chainId, () => listing(listed, chainId));
     throw new Error(`refused: no vault the Tempora API lists has the address ${address3}; ${listedOn(listed, chainId)}`);
   }
@@ -67051,7 +67116,8 @@ function buildCommands(deps = {}) {
   const now = deps.now ?? Date.now;
   const mcp = () => deps.mcp ?? mcpClient();
   const products = (m) => vaultProducts(m);
-  const resolve2 = (m, vault, c) => vaultProduct(m, vault, c, listSolanaVaults().length > 0);
+  const resolve2 = (m, vault, c, exit = false) => vaultProduct(m, vault, c, listSolanaVaults().length > 0, exit);
+  const unlisted = (p) => unlistedNote(p) !== void 0 ? { note: unlistedNote(p) } : {};
   const connectedOwner = (account, chainArgument) => {
     knownChain(chainArgument, listSolanaVaults().length > 0);
     if (account !== void 0 && !isAddress2(account)) throw new Error(`account must be an EVM address (0x\u2026) for a vault on an EVM chain; got ${account}`);
@@ -67088,6 +67154,7 @@ function buildCommands(deps = {}) {
       chainId: c.chainId,
       ...kind === "deposit" ? commitsMoney(p) : {},
       ...vaultNamed(p),
+      ...unlisted(p),
       account: owner,
       requestId: r.requestId,
       state: r.state,
@@ -67099,7 +67166,7 @@ function buildCommands(deps = {}) {
   };
   const view2 = (r, all, owner) => {
     const base2 = { requestId: r.requestId, action: r.action, state: r.state, expiresAt: r.expiresAt };
-    const found = all.find((x) => x.id === r.chose.product && x.kind === "vault" && x.vault !== void 0);
+    const found = all.find((x) => x.id === r.chose.product && x.kind === "vault" && x.vault !== void 0) ?? registryVaultOf(r, all);
     const intent = found ? intentOf(r, found, owner) : void 0;
     if (!found || !intent) {
       return {
@@ -67117,6 +67184,7 @@ function buildCommands(deps = {}) {
     return {
       ...base2,
       ...vaultNamed(found),
+      ...unlisted(found),
       chain: c.chain,
       chainId: c.chainId,
       ...ready && r.action === "deposit" ? commitsMoney(found) : {},
@@ -67282,7 +67350,7 @@ function buildCommands(deps = {}) {
       const owner = connectedOwner(account, chain2);
       return json2(
         await asOwner2(owner, async (m, call3) => {
-          const p = await resolve2(m, symbol2, chain2);
+          const p = await resolve2(m, symbol2, chain2, direction === "withdraw");
           const amount = amount_usdc === void 0 ? void 0 : assetsAmount(p, amount_usdc);
           if (direction === "deposit") {
             const q2 = await call3((c, ownerToken) => c.quotes.create({ body: { product: p.id, action: "deposit", amount: amount.amount } }, { ownerToken }));
@@ -67309,6 +67377,7 @@ function buildCommands(deps = {}) {
           return {
             direction: "withdraw",
             ...onProduct(p),
+            ...unlisted(p),
             account: owner,
             ...amount ? { amount: amountOut(amount.raw, p.vault.assetDecimals) } : {},
             position: w.position,
@@ -67398,7 +67467,7 @@ function buildCommands(deps = {}) {
       const owner = connectedOwner(account, chain2);
       return json2(
         await asOwner2(owner, async (m, call3) => {
-          const p = await resolve2(m, symbol2, chain2);
+          const p = await resolve2(m, symbol2, chain2, true);
           const form = amount_usdc !== void 0 ? (() => {
             const a = assetsAmount(p, amount_usdc);
             return { body: a.amount, intent: { kind: "assets", raw: a.amount.raw } };
@@ -67519,20 +67588,6 @@ function buildCommands(deps = {}) {
     }, { api: true })
   );
   return commands;
-}
-
-// src/links.ts
-var EXPLORER = {
-  8453: "https://basescan.org/address/",
-  42161: "https://arbiscan.io/address/",
-  4663: "https://robinhoodchain.blockscout.com/address/",
-  1: "https://etherscan.io/address/",
-  143: "https://monadscan.com/address/"
-};
-function explorerTxUrl(chainId, hash4) {
-  const explorer = EXPLORER[chainId];
-  if (explorer === void 0) throw new Error(`no block explorer is recorded for chain ${chainId}; add it to EXPLORER in src/links.ts`);
-  return `${explorer.replace(/address\/$/, "tx/")}${hash4}`;
 }
 
 // src/connect/gate-solana.ts
@@ -68678,7 +68733,7 @@ function buildConnectCommands(deps = {}) {
     return r;
   };
   const solanaNamed = (vault, chain) => chain === "solana" || vault !== void 0 && listSolanaVaults().some((v) => v.symbol === vault);
-  const apiProduct = (m, vault, chain) => vaultProduct(m, vault, chain, listSolanaVaults().length > 0);
+  const apiProduct = (m, vault, chain, exit) => vaultProduct(m, vault, chain, listSolanaVaults().length > 0, exit);
   const ownerApi = (session) => {
     const owner = getAddress(session.account);
     const w = deps.wallet ? deps.wallet(owner, "Sign in to the Tempora API") : ownerWallet(owner, "Sign in to the Tempora API", deps.walletDeps);
@@ -68731,7 +68786,7 @@ function buildConnectCommands(deps = {}) {
   };
   const confirmVault = async (ask, vault, chain, session, receiver, mode) => {
     const owner = getAddress(session.account);
-    const leg = vaultLeg(await apiProduct(deps.mcp ?? mcpClient(), vault, chain), owner, ask);
+    const leg = vaultLeg(await apiProduct(deps.mcp ?? mcpClient(), vault, chain, ask.action === "withdraw"), owner, ask);
     if (mode.kind === "describe") return { digest: leg.digest, summary: leg.summary };
     if (mode.kind === "plan") {
       const plan = readPlan();
@@ -68874,7 +68929,7 @@ function buildConnectCommands(deps = {}) {
         chain = "solana";
         asset = target.vault.asset;
       } else {
-        const p = await vaultProduct(deps.mcp ?? mcpClient(), l.vault, void 0, listSolanaVaults().length > 0);
+        const p = await vaultProduct(deps.mcp ?? mcpClient(), l.vault, void 0, listSolanaVaults().length > 0, l.action === "withdraw");
         symbol2 = p.vault.vaultAddress;
         chain = chainOf(p).chain ?? p.vault.chain;
         asset = { symbol: p.tokens[0] ?? "the vault's asset", decimals: p.vault.assetDecimals };
@@ -68935,7 +68990,7 @@ function buildConnectCommands(deps = {}) {
     if (!a) throw new Error(`refused: leg ${leg.leg} was recorded without its arguments (a plan made by an older version); make the plan again with \`connect plan --legs\``);
     const owner = getAddress(session.account);
     if (!isAddress2(a.receiver) || getAddress(a.receiver) !== owner) throw new Error(`refused: leg ${leg.leg} pays ${a.receiver}, which is not the connected account ${owner}`);
-    const p = listedVault(listed, a.vault, leg.chain, listSolanaVaults().length > 0);
+    const p = listedVault(listed, a.vault, leg.chain, listSolanaVaults().length > 0, leg.action === "withdraw");
     return vaultLeg(p, owner, { action: leg.action, amount_usdc: a.amount_usdc, all: a.all, shares_exact: a.shares_exact });
   };
   const legSolana = (leg, session) => {

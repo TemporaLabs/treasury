@@ -213,7 +213,9 @@ where they apply:
    only), on Solana the Kamino vault when it is open. Report an empty set as the state it is, not a fault to work
    around, and read it from `earn_vaults` rather than assuming either way. Never propose a vault `earn_vaults` does
    not list: this client deposits only where the Tempora API (or, on Solana, its registry) says, and reaching
-   anywhere else is outside what it will build.
+   anywhere else is outside what it will build. **A vault that is not listed can still be left:** `earn_quote` with
+   `direction: withdraw`, `earn_prepare_withdraw` and `connect_withdraw` take it by its ticker or address, and say it is
+   not listed. Tell the operator that; it is not a fault, and no deposit can go there.
 3. **On a first deposit, present `earn_terms` and get an explicit acknowledgement.** The
    fund requires this on every distribution surface, and an agent talking to its
    operator is one. Show `terms.text` in full, with `disclosures`; do not paraphrase them into something friendlier.
