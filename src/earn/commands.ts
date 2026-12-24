@@ -358,7 +358,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
    */
   const view = (r: Request, all: readonly Product[], owner: Address) => {
     const base = { requestId: r.requestId, action: r.action, state: r.state, expiresAt: r.expiresAt };
-    const found = all.find((x): x is VaultProduct => x.id === r.chose.product && x.kind === "vault" && x.vault !== undefined) ?? registryVaultOf(r);
+    const found = all.find((x): x is VaultProduct => x.id === r.chose.product && x.kind === "vault" && x.vault !== undefined) ?? registryVaultOf(r, all);
     const intent = found ? intentOf(r, found, owner) : undefined;
     if (!found || !intent) {
       return {

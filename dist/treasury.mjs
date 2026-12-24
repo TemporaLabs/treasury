@@ -66746,10 +66746,12 @@ function registryVault(ref, chainId) {
   };
   return { ...p, warnings: [unlistedNote(p), v.warning] };
 }
-function registryVaultOf(r) {
+function registryVaultOf(r, all) {
   const step = r.steps[0];
   if (r.action !== "withdraw" || r.steps.length !== 1 || step?.chainId === void 0 || step.payload?.to === void 0) return void 0;
-  return registryVault(`${step.chainId}:${step.payload.to}`, void 0);
+  const called = `${step.chainId}:${step.payload.to}`;
+  if (vaultsOf(all).some((p) => `${p.vault.chain}:${p.vault.vaultAddress}`.toLowerCase() === called.toLowerCase())) return void 0;
+  return registryVault(called, void 0);
 }
 function onNamedChain(vp, vault, chain, chainId, others) {
   const its = chainOf(vp);
@@ -67164,7 +67166,7 @@ function buildCommands(deps = {}) {
   };
   const view2 = (r, all, owner) => {
     const base2 = { requestId: r.requestId, action: r.action, state: r.state, expiresAt: r.expiresAt };
-    const found = all.find((x) => x.id === r.chose.product && x.kind === "vault" && x.vault !== void 0) ?? registryVaultOf(r);
+    const found = all.find((x) => x.id === r.chose.product && x.kind === "vault" && x.vault !== void 0) ?? registryVaultOf(r, all);
     const intent = found ? intentOf(r, found, owner) : void 0;
     if (!found || !intent) {
       return {

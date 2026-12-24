@@ -132,12 +132,15 @@ function registryVault(ref: string, chainId: SupportedChainId | undefined): Vaul
 
 /**
  * The registry vault a WITHDRAWAL request read again takes from, when the API does not list it: the row at the contract
- * its one step calls, on that step's chain. The step is then checked against that row like any other.
+ * its one step calls, on that step's chain. The step is then checked against that row like any other. A contract the API
+ * does list (`all`) has none here: a request that names another product than the vault its step calls shows nothing to send.
  */
-export function registryVaultOf(r: Request): VaultProduct | undefined {
+export function registryVaultOf(r: Request, all: readonly Product[]): VaultProduct | undefined {
   const step = r.steps[0] as { chainId?: string; payload?: { to?: string } } | undefined;
   if (r.action !== "withdraw" || r.steps.length !== 1 || step?.chainId === undefined || step.payload?.to === undefined) return undefined;
-  return registryVault(`${step.chainId}:${step.payload.to}`, undefined);
+  const called = `${step.chainId}:${step.payload.to}`;
+  if (vaultsOf(all).some((p) => `${p.vault.chain}:${p.vault.vaultAddress}`.toLowerCase() === called.toLowerCase())) return undefined;
+  return registryVault(called, undefined);
 }
 
 /** A vault the API answered with, refused when it is on another chain than the one named, or on one this client does not support. */

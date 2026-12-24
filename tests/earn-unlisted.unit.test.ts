@@ -135,6 +135,12 @@ describe("a withdrawal from a vault the API does not list", () => {
     expect(await earn("earn_request", { request_id: "req_1" })).toMatchObject({ checked: false, vault: null });
   });
 
+  it("a request read again whose step calls a vault the API does list shows nothing to send", async () => {
+    await earn("earn_prepare_withdraw", { vault: parked.symbol, all: true });
+    api.bend = (r) => (Object.assign(r.steps[0]!, { chainId: `eip155:${listed.chainId}` }), Object.assign((r.steps[0] as any).payload, { to: listed.address }), r);
+    expect(await earn("earn_request", { request_id: "req_1" })).toMatchObject({ checked: false, vault: null });
+  });
+
   it("runs through `connect withdraw`: the acknowledgement says so, then the page and its one step", async () => {
     const args = { receiver: ACCOUNT, vault: parked.symbol, all: true };
     const first = await connect("connect_withdraw", args);
@@ -177,6 +183,17 @@ describe("nothing else treats it as a vault", () => {
     await expect(connect("connect_deposit", { receiver: ACCOUNT, vault: parked.symbol, amount_usdc: "1" })).rejects.toThrow(still);
     await expect(connect("connect_plan", { legs: `deposit ${parked.symbol} 1` })).rejects.toThrow(still);
     expect(opened).toEqual([]);
+  });
+
+  it("a plan's deposit leg made while the vault was listed is refused when the plan runs after it is parked", async () => {
+    api = standInApi({ owner: ACCOUNT });
+    const legs = `deposit ${parked.symbol} 1`;
+    const made = await connect("connect_plan", { legs });
+    await connect("connect_plan", { legs, ack: made["ack"] });
+    api = standInApi({ owner: ACCOUNT, unlisted: [parked.symbol] });
+    await expect(connect("connect_plan", { run: true })).rejects.toThrow(/no vault the Tempora API lists has the address/);
+    expect(opened).toEqual([]);
+    expect(api.log).not.toContain("deposit");
   });
 
   it("a deposit request read again for it shows nothing to send", async () => {

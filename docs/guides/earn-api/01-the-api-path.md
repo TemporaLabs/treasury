@@ -29,7 +29,7 @@ of addresses would only be a second way to be wrong.
 One exception, for a withdrawal only: a vault the API does not list now (its product read answers 404) has no record to trust, yet
 its holders must be able to leave. `vaultProduct` with `exit` takes it from the shipped registry's row, never from what the
 caller typed or an error said, and the step is checked against that row in the same way. A request read again is matched to
-the row its one step calls (`registryVaultOf`). Such a record carries no terms, so no deposit can be made from it.
+the row its one step calls (`registryVaultOf`), unless the API lists a vault at that contract: then nothing is shown to send. Such a record carries no terms, so no deposit can be made from it.
 
 ## A request's life
 
