@@ -841,6 +841,22 @@ describe("invest withdraw", () => {
     expect(declined).not.toMatch(/do not start another withdrawal/);
   });
 
+  it("when a request expires after signatures were handed over, says to wait for the last of them, and never to run the command again at once", async () => {
+    const t1 = typed({ sale: false, assets: idle });
+    const t2 = typed({ sale: true, assets: stock });
+    const later = { ...t2, message: { ...t2.message, expiresAt: expiresAt + 300 } };
+    let n = 0;
+    const client = api([], {
+      positions: () => positions(),
+      withdraw: () => withdrawal([batch(0, t1), batch(1, later)]),
+      submit: () => (++n === 1 ? withdrawal([{ ...batch(0, t1), state: "completed" }, batch(1, later)]) : { ok: false, status: 410, error: { code: "request_expired", message: "This request has expired.", outcome: "failed" } }),
+    });
+    const why = await run(client, wallet([], signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message);
+    expect(why).toMatch(/request_expired/);
+    expect(why).toContain(`until ${new Date((expiresAt + 300) * 1000).toISOString()}`);
+    expect(why).not.toMatch(/before the API took the signature: run the command again/);
+  });
+
   it("refuses a request that debits another smart account than the positions name", async () => {
     const log: Log = [];
     const client = api(log, { positions: () => positions(STRANGER), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle }))]) });
