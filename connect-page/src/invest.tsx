@@ -122,7 +122,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
       if (sending) {
         // The wallet may have broadcast it before failing: never say it was not sent.
         const why = `not confirmed sent: ${text}. Check your wallet's activity on ${info.chainName} before trying again`;
-        setPhase({ text: `Not confirmed sent. Check your wallet's activity on ${info.chainName} before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Not confirmed sent. Check your wallet's activity on ${info.chainName} before trying again, or starting any other deposit, withdrawal or plan. (${text})`, tone: "bad", done: true });
         return void (await reject(why, { index }));
       }
       setPhase({ text: `Not done: ${text}`, tone: "bad", done: true });

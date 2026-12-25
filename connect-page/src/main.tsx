@@ -401,7 +401,7 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       }
       // The wallet was asked to send and failed without a hash: whether it went out is not known here.
       if (stage === "send") {
-        setPhase({ text: `Not confirmed sent: your wallet returned an error without a transaction hash, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity on ${info.chainName} before ${next > 0 ? "anything else" : "running the command again"}.`, tone: "bad", done: true });
+        setPhase({ text: `Not confirmed sent: your wallet returned an error without a transaction hash, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity on ${info.chainName} before ${next > 0 ? "anything else" : "running the command again, or starting any other deposit, withdrawal or plan"}.`, tone: "bad", done: true });
         return void (await reject(`not confirmed sent: the wallet returned an error without a transaction hash; it may or may not have been sent: ${text}`));
       }
       setPhase({ text: `Not sent: ${text}`, tone: "bad", done: true });
