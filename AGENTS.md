@@ -32,9 +32,11 @@ connect` and, for Smart Growth portfolios through the same API, `treasury invest
    withdrawal paid only to the connected wallet. CI runs the bundled CLI and fails if `earn --help`,
    `connect --help` or `invest --help` lists any command, or any flag of an earn command, beyond its pinned set.
 2. **On the EVM chains the client knows only the Tempora API; on Solana, only the chain.** `treasury earn`,
-   `treasury connect` and `treasury invest` reach the Tempora API on the EVM chains, and nothing else: its MCP
+   `treasury connect` and `treasury invest` reach the Tempora API on the EVM chains: its MCP
    endpoint for earn's reads and requests, its HTTP routes for the owner's sign-in and for invest, and only through
-   `@temporalabs/client` (`src/earn/api.ts`, `src/invest/api.ts`). Treasury names a vault on an EVM chain only by its
+   `@temporalabs/client` (`src/earn/api.ts`, `src/invest/api.ts`). Only three reads go to a chain directly: a wallet's
+   sign-in signature that fails offline, on Base (`src/connect/commands.ts`), and on BNB Chain the smart account's owner
+   (`src/invest/account.ts`) and its idle USDT (`src/invest/withdraw.ts`). Treasury names a vault on an EVM chain only by its
    contract address or its ticker, both passed to the API as given, and keeps only each chain's default vault address (`src/config/earn.ts`):
    the address picks the vault the API lists, and a deposit reaches that vault. One exception, for a withdrawal only: a vault the API does not list
    now is taken from the registry's own row, so a holder can still leave it.

@@ -1,5 +1,7 @@
 /**
- * The page behind `treasury connect`. Two views, chosen by the local process's /info:
+ * The page behind `treasury connect`. The local process's /info chooses the view (`mode`). `plan` (every leg of a
+ * `connect plan`) is in plan.tsx, and `invest` (one step at a time, and the API sign-in) in invest.tsx. The two here, each
+ * with a Solana version:
  *
  *   connect  One button → Privy's window (email, Google, Apple, X, browser wallets). The chosen
  *            wallet signs a free sign-in message the local process issued; the process checks the
