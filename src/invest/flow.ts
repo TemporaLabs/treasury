@@ -114,6 +114,8 @@ export interface Driven {
   settled: boolean;
   /** Each step the wallet acted on: its id, and the signature or transaction hash. */
   acted: { stepId: string; kind: WalletAsk["kind"]; value: string }[];
+  /** What to do before starting another withdrawal, when this one did not complete after a signature was handed over. */
+  warning?: string;
 }
 
 type Step = Request["steps"][number];
@@ -185,9 +187,10 @@ export async function drive(
   const acted: Driven["acted"] = [];
   const handed: Record<string, unknown>[] = [];
   try {
-    return await carry(first, owner, o, deps, acted, handed);
+    const out = await carry(first, owner, o, deps, acted, handed);
+    return handed.length > 0 && out.request.state !== "completed" ? { ...out, warning: beforeAnother(handed, deps.now()) } : out;
   } catch (e) {
-    if (handed.length > 0) throw stillUsable(e, handed);
+    if (handed.length > 0) throw new Error(`${(e instanceof Error ? e.message : String(e)).replace(/\.$/, "")}. ${beforeAnother(handed, deps.now())}`);
     // Once a transfer was sent, whatever stopped the command names it: running the command again would send a second.
     const sent = acted.find((a) => a.kind === "send");
     const why = e instanceof Error ? e.message : String(e);
@@ -200,15 +203,15 @@ export async function drive(
 }
 
 /**
- * A withdrawal that stopped after a signed authorization was handed to the API: it may still be used until it expires,
- * whatever stopped the command, so a new withdrawal waits for that.
+ * For a withdrawal that did not complete after a signed authorization was handed to the API, however it ended: the
+ * signature may still be used until it expires, so a new withdrawal waits for that, and starts from what is left.
  */
-function stillUsable(e: unknown, handed: readonly Record<string, unknown>[]): Error {
-  const until = Math.max(...handed.map((t) => Number((t["message"] as { expiresAt?: unknown }).expiresAt)));
-  return new Error(
-    `${(e instanceof Error ? e.message : String(e)).replace(/\.$/, "")}. What you signed may still be used until ${new Date(until * 1000).toISOString()}: ` +
-      `do not start another withdrawal before then. After that, read \`treasury invest balance\` to see what has moved, and run the command again for what is left.`,
-  );
+function beforeAnother(handed: readonly Record<string, unknown>[], now: number): string {
+  const until = 1000 * Math.max(...handed.map((t) => Number((t["message"] as { expiresAt?: unknown }).expiresAt)));
+  const look = "read `treasury invest balance` to see what has moved";
+  return now < until
+    ? `What you signed may still be used until ${new Date(until).toISOString()}: do not start another withdrawal before then. After that, ${look}, and run the command again for what is left.`
+    : `Before you start another withdrawal, ${look}.`;
 }
 
 /** `handed` receives each typed data whose signature is handed to the API, just before it is. */

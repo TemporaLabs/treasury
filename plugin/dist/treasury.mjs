@@ -53947,9 +53947,10 @@ async function drive(first, owner, o2, deps) {
   const acted = [];
   const handed = [];
   try {
-    return await carry2(first, owner, o2, deps, acted, handed);
+    const out = await carry2(first, owner, o2, deps, acted, handed);
+    return handed.length > 0 && out.request.state !== "completed" ? { ...out, warning: beforeAnother(handed, deps.now()) } : out;
   } catch (e4) {
-    if (handed.length > 0) throw stillUsable(e4, handed);
+    if (handed.length > 0) throw new Error(`${(e4 instanceof Error ? e4.message : String(e4)).replace(/\.$/, "")}. ${beforeAnother(handed, deps.now())}`);
     const sent = acted.find((a) => a.kind === "send");
     const why = e4 instanceof Error ? e4.message : String(e4);
     if (!sent || why.includes(sent.value)) throw e4;
@@ -53958,11 +53959,10 @@ async function drive(first, owner, o2, deps) {
     );
   }
 }
-function stillUsable(e4, handed) {
-  const until = Math.max(...handed.map((t) => Number(t["message"].expiresAt)));
-  return new Error(
-    `${(e4 instanceof Error ? e4.message : String(e4)).replace(/\.$/, "")}. What you signed may still be used until ${new Date(until * 1e3).toISOString()}: do not start another withdrawal before then. After that, read \`treasury invest balance\` to see what has moved, and run the command again for what is left.`
-  );
+function beforeAnother(handed, now) {
+  const until = 1e3 * Math.max(...handed.map((t) => Number(t["message"].expiresAt)));
+  const look = "read `treasury invest balance` to see what has moved";
+  return now < until ? `What you signed may still be used until ${new Date(until).toISOString()}: do not start another withdrawal before then. After that, ${look}, and run the command again for what is left.` : `Before you start another withdrawal, ${look}.`;
 }
 async function carry2(first, owner, o2, deps, acted, handed) {
   const call3 = (fn) => asOwner(owner, deps.wallet.signIn, fn, { client: deps.client, now: deps.now });
@@ -70110,7 +70110,14 @@ function buildInvestCommands(deps = {}) {
     }
     return p;
   };
-  const settledText = (r) => r.settled ? `Request ${r.request.requestId}: ${r.request.state}.` : `Request ${r.request.requestId} is still ${r.request.state}. Read it later with \`treasury invest request\`.`;
+  const settledText = (r) => (r.settled ? `Request ${r.request.requestId}: ${r.request.state}.` : `Request ${r.request.requestId} is still ${r.request.state}. Read it later with \`treasury invest request\`.`) + (r.warning ? ` ${r.warning}` : "");
+  const outcome2 = (r) => text2({
+    api: apiUrl(),
+    settled: r.settled,
+    ...r.warning && { warning: r.warning },
+    request: summary(r.request),
+    acted: r.acted.map((a) => a.kind === "send" ? a : { stepId: a.stepId, kind: a.kind })
+  });
   register(
     "invest_products",
     {
@@ -70188,14 +70195,14 @@ function buildInvestCommands(deps = {}) {
         },
         settledText
       );
-      return text2({ api: apiUrl(), settled: out.settled, request: summary(out.request), acted: out.acted });
+      return outcome2(out);
     })
   );
   register(
     "invest_withdraw",
     {
       title: "Withdraw everything from a Smart Growth portfolio",
-      description: `Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. \`all\` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. The smart account the positions name must be the connected wallet's. Every authorization is checked before the wallet sees it: it must debit that account, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with \`invest request\`. ${REPLACES_EARLIER}`,
+      description: `Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. \`all\` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. The smart account the positions name must be the connected wallet's. Every authorization is checked before the wallet sees it: it must debit that account, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state, and a \`warning\` when it did not complete and something was signed: tell the operator, and follow it before starting another withdrawal. A withdrawal still running is read again with \`invest request\`. ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg2,
         all: external_exports.literal(true).describe("must be true: the whole position is withdrawn")
@@ -70221,7 +70228,7 @@ function buildInvestCommands(deps = {}) {
         },
         settledText
       );
-      return text2({ api: apiUrl(), settled: out.settled, request: summary(out.request), acted: out.acted });
+      return outcome2(out);
     })
   );
   register(

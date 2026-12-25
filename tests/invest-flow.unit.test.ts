@@ -857,6 +857,50 @@ describe("invest withdraw", () => {
     expect(why).not.toMatch(/before the API took the signature: run the command again/);
   });
 
+  describe("a withdrawal that ends after a signature was handed over", () => {
+    const t1 = typed({ sale: false, assets: idle });
+    const until = new Date(expiresAt * 1000).toISOString();
+    const end = async (state: string, o: { late?: boolean } = {}) => {
+      const pages: string[] = [];
+      const w = { ...wallet([], signs), finish: async (f: unknown) => void pages.push(JSON.stringify(f)) } as OwnerWallet;
+      const answer = () => ({ ...withdrawal([{ ...batch(0, t1), state: state === "completed" ? "completed" : "confirming" }]), state });
+      let t = NOW;
+      const client = api([], { positions: () => positions(), withdraw: () => withdrawal([batch(0, t1)]), submit: () => ((t = o.late ? (expiresAt + 1) * 1000 : NOW), answer()), status: answer });
+      const c = buildInvestCommands({ client, wallet: () => w, readAccount: (x) => readAccount(x), now: () => t, sleep: async (ms) => void (t += ms + 1), watchMs: 1, pollMs: 0 });
+      return { out: JSON.parse(await c["invest_withdraw"]!.handler({ product: PRODUCT, all: true } as never)), page: pages.join("\n") };
+    };
+
+    it.each([["failed", true], ["partial", true], ["cancelled", true], ["processing", false]])("and reads %s says until when it may still be used, in the answer and on the page", async (state, settled) => {
+      const { out, page } = await end(state);
+      expect(out).toMatchObject({ settled, request: { state } });
+      for (const said of [out.warning, page]) {
+        expect(said).toContain(until);
+        expect(said).toMatch(/do not start another withdrawal before then.*treasury invest balance/s);
+      }
+    });
+
+    it("says nothing of it when the withdrawal completed", async () => {
+      const { out, page } = await end("completed");
+      expect(out).toMatchObject({ settled: true, request: { state: "completed" } });
+      expect(out.warning).toBeUndefined();
+      expect(page).not.toMatch(/another withdrawal/);
+    });
+
+    it("once the last signature has expired, says only to read the balance first", async () => {
+      const { out } = await end("failed", { late: true });
+      expect(out.warning).toMatch(/^Before you start another withdrawal, read `treasury invest balance`/);
+      expect(out.warning).not.toMatch(/may still be used/);
+    });
+
+    it("never prints a signature, whatever the ending", async () => {
+      for (const state of ["completed", "failed"]) {
+        const { out } = await end(state);
+        expect(out.acted).toEqual([{ stepId: "b0", kind: "sign_typed" }]);
+        expect(JSON.stringify(out)).not.toContain("5".repeat(130));
+      }
+    });
+  });
+
   it("refuses a request that debits another smart account than the positions name", async () => {
     const log: Log = [];
     const client = api(log, { positions: () => positions(STRANGER), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle }))]) });

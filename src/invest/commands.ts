@@ -24,7 +24,7 @@ import { redactEndpoints } from "../redact.js";
 import { apiClient, apiUrl, asOwner, failure, notConnected } from "./api.js";
 import { BNB_USDT } from "./chain.js";
 import { checkDeposit, depositBody, INVEST_CHAIN_ID, parseUsdt, prepareDeposit } from "./deposit.js";
-import { drive, ownerWallet, summary, type Did, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
+import { drive, ownerWallet, summary, type Did, type DriveDeps, type Driven, type OwnerWallet, type WalletDeps } from "./flow.js";
 import { afterEnrolment, assertMayReceive, assertMayWithdraw, readAccount } from "./account.js";
 import { portfolioTerms, termsToDeposit } from "./terms.js";
 import { checkWithdrawal, holdingOf, listsUsdt, portfolioIdOf, prepareWithdrawal, readIdleUsdt, withIdleUsdt } from "./withdraw.js";
@@ -118,8 +118,19 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     return p;
   };
 
-  const settledText = (r: { request: Request; settled: boolean }) =>
-    r.settled ? `Request ${r.request.requestId}: ${r.request.state}.` : `Request ${r.request.requestId} is still ${r.request.state}. Read it later with \`treasury invest request\`.`;
+  const settledText = (r: Driven) =>
+    (r.settled ? `Request ${r.request.requestId}: ${r.request.state}.` : `Request ${r.request.requestId} is still ${r.request.state}. Read it later with \`treasury invest request\`.`) +
+    (r.warning ? ` ${r.warning}` : "");
+
+  /** What a deposit or a withdrawal answers with. A transfer's hash is shown; a signature never is, since it may still be used. */
+  const outcome = (r: Driven) =>
+    text({
+      api: apiUrl(),
+      settled: r.settled,
+      ...(r.warning && { warning: r.warning }),
+      request: summary(r.request),
+      acted: r.acted.map((a) => (a.kind === "send" ? a : { stepId: a.stepId, kind: a.kind })),
+    });
 
   register(
     "invest_products",
@@ -206,7 +217,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
         },
         settledText,
       );
-      return text({ api: apiUrl(), settled: out.settled, request: summary(out.request), acted: out.acted });
+      return outcome(out);
     }),
   );
 
@@ -215,7 +226,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     {
       title: "Withdraw everything from a Smart Growth portfolio",
       description:
-        "Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. `all` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. The smart account the positions name must be the connected wallet's. Every authorization is checked before the wallet sees it: it must debit that account, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state; a withdrawal still running is read again with `invest request`." +
+        "Withdraws everything in the connected wallet's smart account for a Smart Growth portfolio, paid to the connected wallet in USDT on BNB Chain: idle USDT is moved, the rest is sold. `all` must be true; a part withdrawal is not offered here. A local page opens; the operator's own wallet signs in to the API if needed, then signs each withdrawal authorization in turn. The smart account the positions name must be the connected wallet's. Every authorization is checked before the wallet sees it: it must debit that account, pay the connected wallet, settle in USDT, expire within the hour, and ask in total for no more of any asset than the account holds. Answers with the request and its state, and a `warning` when it did not complete and something was signed: tell the operator, and follow it before starting another withdrawal. A withdrawal still running is read again with `invest request`." +
         ` ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg,
@@ -243,7 +254,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
         },
         settledText,
       );
-      return text({ api: apiUrl(), settled: out.settled, request: summary(out.request), acted: out.acted });
+      return outcome(out);
     }),
   );
 

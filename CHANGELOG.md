@@ -42,8 +42,10 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   last, and refuses a request that names none.
 - **`invest withdraw` counts what you have already signed.** Each check before a signature now adds the authorizations signed
   earlier in the same withdrawal, so together they never ask for more of a holding than your account held at the start. If a
-  withdrawal stops after a signature was handed over, the message says until when it may still be used, and to wait for that
-  before starting another.
+  withdrawal ends without completing after a signature was handed over, the answer and the page say until when it may still
+  be used, and to wait for that before starting another.
+- **`invest deposit` and `invest withdraw` no longer print signatures.** `acted` still lists each step, and the hash of a
+  transfer.
 - **`invest deposit` and `invest withdraw` check the smart account's owner before a transfer or an authorization.** The
   account must be one made for the connected wallet and, when it is on chain, still owned by it. See the
   [security model](docs/security-model.md).
