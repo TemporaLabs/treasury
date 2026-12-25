@@ -10,7 +10,7 @@
 import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { getAddress, isAddress } from "viem";
-import { claimPageLock } from "./session.js";
+import { claimPageLock, clearAsked, readAsked, writeAsked } from "./session.js";
 import { assertPagesAllowed } from "../propose-only.js";
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -50,6 +50,13 @@ export interface Flow<T> {
   onReject?: (body: Record<string, unknown>) => void;
   /** Why the flow ended when the time limit ran out; the default says nothing happened. */
   timeoutReason?: () => string;
+  /**
+   * The step the page may ask the wallet to send now, when there is one. A page says so (`ask`) just before it asks the
+   * wallet, and the wallet is asked for a step once: a reloaded page or a second tab is refused, because the first
+   * prompt may still be open, or already approved. Only a decline in the tab that asked frees the step. The ask is kept
+   * on disk before the wallet is asked, for `account` on `where`, so a command started again knows of it too.
+   */
+  sends?: { step: () => number | undefined; account: string; where: string };
   /** Overrides the cancel grace period (tests). */
   cancelGraceMs?: number;
   /** Tried in order; the page takes the first one free. Each must be an origin the Privy app allows. */
@@ -65,6 +72,9 @@ export interface Handle<T> {
   /** Ends the flow from this side with an outcome, for a flow whose last step is decided here rather than by the page. */
   settle: (r: Settled<T>) => void;
 }
+
+/** Said wherever a flow ends with the wallet asked for a transaction and no answer from it. */
+export const MAY_HAVE_BEEN_SENT = "the wallet was asked for this transaction and no answer came back, so it may have been sent: check the wallet's activity before anything is sent again";
 
 const same = (a: string, b: string) => {
   const x = Buffer.from(a);
@@ -90,6 +100,11 @@ export async function serveOnce<T>(flow: Flow<T>): Promise<Handle<T>> {
   let resolveDone!: (r: Settled<T>) => void;
   const done = new Promise<Settled<T>>((r) => (resolveDone = r));
   let issued: { address: string; message: string } | undefined;
+  /** The step the wallet was last asked for, and the tab that asked. It stands while that step is still the one to send. */
+  let asked: { step: number; tab: string } | undefined;
+  const outstanding = () => (asked !== undefined && flow.sends?.step() === asked.step ? asked : undefined);
+  /** An ask from an earlier run that the wallet never answered: nothing is asked for until the owner has dealt with it. */
+  let earlier = flow.sends ? readAsked(flow.sends.account) : undefined;
 
   const json = (res: http.ServerResponse, code: number, body: unknown) => {
     res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -131,7 +146,7 @@ export async function serveOnce<T>(flow: Flow<T>): Promise<Handle<T>> {
           if (!same(url.searchParams.get("s") ?? "", secret)) return json(res, 404, { ok: false, reason: "not found" });
           if (url.pathname === "/info") {
             if (settled) return json(res, 410, { ok: false, reason: "already finished" });
-            return json(res, 200, { ...flow.info(), msLeft: Math.max(0, expiresAt - Date.now()) });
+            return json(res, 200, { ...flow.info(), ...(outstanding() ? { asked: true } : {}), ...(earlier ? { earlier } : {}), msLeft: Math.max(0, expiresAt - Date.now()) });
           }
           if (url.pathname === `/${flow.mode}`) {
             res.writeHead(200, {
@@ -169,20 +184,55 @@ export async function serveOnce<T>(flow: Flow<T>): Promise<Handle<T>> {
           }
 
           if (body["rejected"] === true) {
-            const reason = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+            const said = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+            // The tab that asked the wallet knows how that ended. Any other tab does not, whatever it says.
+            const open = outstanding();
+            const reason = open && body["hash"] === undefined && body["tab"] !== open.tab ? `${said}; ${MAY_HAVE_BEEN_SENT}` : said;
+            body["reason"] = reason;
+            if (open && body["hash"] !== undefined) clearAsked(flow.sends!.account);
             flow.onReject?.(body);
             finishWhenIdle({ ok: false, reason });
+            return json(res, 200, { ok: true });
+          }
+          if (body["notSent"] !== undefined) {
+            // The owner looked in the wallet and says the earlier one was not sent: only the one this page showed them.
+            if (!flow.sends || !earlier || body["notSent"] !== earlier.at) return json(res, 409, { ok: false, reason: "there is no such earlier transaction" });
+            clearAsked(flow.sends.account);
+            earlier = undefined;
+            return json(res, 200, { ok: true });
+          }
+          if (body["ask"] !== undefined || body["unask"] !== undefined) {
+            const tab = body["tab"];
+            if (typeof tab !== "string" || tab === "" || tab.length > 64) return json(res, 400, { ok: false, reason: "no tab named" });
+            const open = outstanding();
+            if (body["unask"] !== undefined) {
+              if (open?.tab === tab && open.step === body["unask"]) {
+                asked = undefined;
+                clearAsked(flow.sends!.account);
+              }
+              return json(res, 200, { ok: true });
+            }
+            if (open || busy || deferred) return json(res, 409, { ok: false, asked: true, reason: "the wallet was already asked for this step" });
+            if (earlier) return json(res, 409, { ok: false, reason: "an earlier transaction your wallet was asked for has no answer yet; reload this page to deal with it first" });
+            const step = flow.sends?.step();
+            if (flow.sends === undefined || step === undefined || step !== body["ask"]) return json(res, 409, { ok: false, reason: "that step is not the one to send" });
+            // On disk first: when it cannot be kept, this throws, and the page never asks the wallet.
+            writeAsked(flow.sends.account, { at: new Date().toISOString(), where: flow.sends.where });
+            asked = { step, tab };
             return json(res, 200, { ok: true });
           }
           // One result at a time: a double click must never hand the same call over twice.
           if (busy) return json(res, 409, { ok: false, reason: "already in progress" });
           busy = true;
           try {
+            const open = outstanding();
             const r = await flow.accept(body, { nonce: secret, origin, ...(issued ? { message: issued.message, challengedAddress: issued.address } : {}) });
             if (!r.ok) {
               if (r.fatal) finish({ ok: false, reason: r.reason });
               return json(res, 400, { ok: false, reason: r.reason });
             }
+            // The wallet answered with a hash the flow took: the ask is over.
+            if (open && body["build"] !== true) clearAsked(flow.sends!.account);
             if (r.final) finish({ ok: true, value: r.value });
             return json(res, 200, { ok: true, ...r.reply });
           } finally {
@@ -269,7 +319,7 @@ export async function serveOnce<T>(flow: Flow<T>): Promise<Handle<T>> {
   }
   const timer = setTimeout(
     // A cancel still waiting on a check is the operator's reason; it wins over the clock.
-    () => finish(deferred ?? { ok: false, reason: flow.timeoutReason?.() ?? `nothing happened in the browser within ${Math.round(flow.ttlMs / 60_000)} minutes` }),
+    () => finish(deferred ?? { ok: false, reason: outstanding() ? `the ${Math.round(flow.ttlMs / 60_000)}-minute limit ran out; ${MAY_HAVE_BEEN_SENT}` : (flow.timeoutReason?.() ?? `nothing happened in the browser within ${Math.round(flow.ttlMs / 60_000)} minutes`) }),
     flow.ttlMs,
   );
   timer.unref();

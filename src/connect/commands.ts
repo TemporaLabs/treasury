@@ -212,7 +212,7 @@ export interface LegCore {
 }
 
 /** Serves the confirm page for one leg's core, until the leg settles, the operator stops it, or the time runs out. */
-async function serveConfirm(core: LegCore, total: () => number, ttlMs: number, deps: ConnectDeps) {
+async function serveConfirm(core: LegCore, account: string, total: () => number, ttlMs: number, deps: ConnectDeps) {
   const { done } = core;
   const handle = await serveOnce<LegCore["done"]>({
     mode: "confirm",
@@ -228,6 +228,7 @@ async function serveConfirm(core: LegCore, total: () => number, ttlMs: number, d
     assets: assets(),
     ports: connectPorts(),
     info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
+    sends: { step: () => (done.length < total() ? done.length : undefined), account, where: CHAIN_INFO[core.chainId as SupportedChainId].name },
     accept: async (body) => {
       const r = await core.accept(body["index"], body["hash"]);
       if (!r.ok) return r;
@@ -625,7 +626,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       throw e;
     }
     await api.pageOpen({ ok: true });
-    const r = await serveConfirm(core, core.total, ttlMs, { ...deps, ...(open ? { open } : {}) });
+    const r = await serveConfirm(core, getAddress(session.account), core.total, ttlMs, { ...deps, ...(open ? { open } : {}) });
     await core.settle();
     return vaultOutcome(core, session, r);
   };

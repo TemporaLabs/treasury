@@ -23,6 +23,7 @@ import { writeSession } from "../src/connect/session.js";
 import { EARN } from "../src/config/earn.js";
 import { DISCLOSURES } from "../src/disclosures.js";
 import { getVault, listSolanaVaults } from "../src/registry.js";
+import { withNext } from "./fixtures/next.js";
 import { productLookup } from "./fixtures/api.js";
 import { asDotted } from "./fixtures/dotted.js";
 
@@ -125,7 +126,7 @@ function mcp(log: Log, handlers: Partial<Record<string, (input: any) => unknown>
       const h = handlers[name] ?? (name === "products" ? () => ({ products: LISTED }) : undefined);
       if (!h) throw new Error(`unexpected call ${name}`);
       const v = h(input) as any;
-      return v && v.ok === false ? v : ok(v);
+      return v && v.ok === false ? v : ok(withNext(v, NOW));
     },
   }));
 }
@@ -890,9 +891,8 @@ describe("earn submit", () => {
 });
 
 describe("earn request", () => {
-  // The API decides what comes next. A step is shown to send only when `next` says send that step, or, from an answer
-  // without `next`, when neither the request nor the step's payload has expired.
-  describe("what is shown to send follows the API's `next`, and the expiry when there is none", () => {
+  // The API decides what comes next. A step is shown to send only when `next` says send that step.
+  describe("what is shown to send follows the API's `next`, and nothing is sent without one", () => {
     const status = (o: Record<string, unknown>, steps: unknown[] = [approveStep(), waitingStep("s2", "s1")]) => mcp([], { status: () => req({ steps, ...o }) });
     const shown = async (m: McpClient) => {
       const out = await run([], m, "earn_request", { request_id: "req_1" });
@@ -951,15 +951,10 @@ describe("earn request", () => {
       expect((await shown(status({ next: { kind: "send", stepId: "s1", generation: 2 } }))).sends).toEqual([]);
     });
 
-    it("without next, a request past its expiry, or a payload past its own, sends nothing", async () => {
-      const late = await shown(status({ expiresAt: iso(NOW - 1) }));
-      expect(late.sends).toEqual([]);
-      expect(late.out.next_step).toMatch(/ran out/);
-      const stale = approveStep();
-      (stale as any).payload.expiresAt = iso(NOW - 1);
-      expect((await shown(status({}, [stale, waitingStep("s2", "s1")]))).sends).toEqual([]);
-      // Control: the same answer within both expiries is sent.
-      expect((await shown(status({}))).sends).toEqual(["s1"]);
+    it("without next, a step that reads ready is not sent", async () => {
+      const { out, sends } = await shown(status({ next: undefined }));
+      expect(sends).toEqual([]);
+      expect(out.next_step).toMatch(/did not say what comes next for request req_1: nothing is sent; read the request again/);
     });
   });
 

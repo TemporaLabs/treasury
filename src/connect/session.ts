@@ -119,6 +119,37 @@ export function clearPendingAck(): void {
 }
 
 /** The one plan (`connect plan`, `ack.ts`) and its legs' progress. Issuing another replaces it. */
+/**
+ * The last transaction each wallet was asked for on a signing page and never answered: kept on disk, so a command that
+ * stopped or was started again still knows that a prompt may be open, or was approved. Removed by the wallet's answer (a
+ * hash, or a decline), or by the owner saying on the next page that it was not sent.
+ */
+export const askedPath = () => join(dir(), "connect-asked.json");
+export interface Asked {
+  at: string;
+  /** Which chain, as the owner reads it. */
+  where: string;
+}
+/** Every unanswered ask, by wallet. A file that cannot be read is an error, never "nothing was asked". */
+function allAsked(): Record<string, Asked> {
+  let text: string;
+  try {
+    text = readFileSync(askedPath(), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw e;
+  }
+  const v: unknown = JSON.parse(text);
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error(`${askedPath()} is not readable`);
+  return v as Record<string, Asked>;
+}
+export const readAsked = (account: string): Asked | undefined => allAsked()[account];
+export const writeAsked = (account: string, a: Asked) => writeOwnerOnly(askedPath(), { ...allAsked(), [account]: a });
+export const clearAsked = (account: string) => {
+  const { [account]: gone, ...rest } = allAsked();
+  if (gone) writeOwnerOnly(askedPath(), rest);
+};
+
 export const planPath = () => join(dir(), "connect-plan.json");
 
 export function writePlan(p: PendingPlan): void {

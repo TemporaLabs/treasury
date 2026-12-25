@@ -20,6 +20,7 @@ import { BNB_USDT, BNB_USDT_ASSET_ID } from "../src/invest/chain.js";
 import { INVEST } from "../src/config/invest.js";
 import type { Answer, StepView, WalletAsk } from "../src/invest/page.js";
 import { asDotted } from "./fixtures/dotted.js";
+import { withNext } from "./fixtures/next.js";
 
 const OWNER = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
 /** OWNER's account number 5, as the account factory's own `getAddress` gives it. */
@@ -64,7 +65,7 @@ function api(log: Log, handlers: Partial<Record<string, (input: any) => unknown>
       const h = handlers[name];
       if (!h) throw new Error(`unexpected call ${name}`);
       const v = h(input) as any;
-      return v && v.ok === false ? v : ok(v);
+      return v && v.ok === false ? v : ok(withNext(v, NOW));
     },
   }));
 }
@@ -160,6 +161,7 @@ describe("invest deposit", () => {
 
     it.each([
       ["expired", { kind: "expired" }, /ran out/],
+      ["missing, though a step reads ready", undefined, /did not say what comes next for request req_1; nothing is sent/],
       ["hand_back", { kind: "hand_back", stepId: "s2" }, /treasury invest request/],
       ["a kind this client does not know", { kind: "teleport" }, /does not know/],
     ])("asks the wallet nothing when the API's next action is %s", async (_n, next, why) => {

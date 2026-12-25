@@ -20,6 +20,11 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   again.** When the API does not record it, or gives no answer, the message says so, gives the API's error code, and says not to send the transaction again. A wait the
   API asks for is for handing over the same hash. `invest deposit` names the sent transaction whatever stops it afterwards,
   and the signing pages say the same once your wallet has sent.
+- **Your wallet is asked for each transaction once.** Reloading a signing page, or opening it in a second tab, while your
+  wallet was still asking could ask for the same transaction again, and approving both sent it twice. Now only the tab that
+  asked can ask again, and only after you decline. If a command stops before your wallet answers, the next signing page tells
+  you to check your wallet's activity first, and asks for nothing until you say that the earlier one was not sent.
+- **A step is sent only when the API says to send it next**, never because it reads `ready`.
 - **Declining in the wallet says that this step was not sent**, not that nothing was: an earlier one may have been.
 - **A vault the API lists without a warning of its own is shown as a test vault** in `earn vaults` and before a deposit, as
   `connect` already did.

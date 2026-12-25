@@ -321,6 +321,19 @@ describe("a page whose command has ended, or a plan already under way", () => {
   });
 });
 
+describe("the wallet is asked for a transaction once", () => {
+  it.each([
+    ["main.tsx", "if (!(await takeAsk(next)))", 'method: "eth_sendTransaction"'],
+    ["main.tsx", "if (!(await takeAsk(0)))", "await signAndSendTransaction("],
+    ["invest.tsx", "if (!(await takeAsk(index)))", 'method: "eth_sendTransaction"'],
+  ])("%s takes the ask (%s) before the wallet's one send", (file, take, send) => {
+    const src = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", file), "utf8");
+    expect(src.split(take)).toHaveLength(2);
+    expect(src.split(send)).toHaveLength(2);
+    expect(src.indexOf(take)).toBeLessThan(src.indexOf(send));
+  });
+});
+
 describe("declining in the wallet", () => {
   it("says only that this one was not sent, on every page: an earlier one may have been", () => {
     const branches = [...code.matchAll(/if \(rejected\(e\)\)(?: \{[^}]*\{[^}]*\}[^}]*\}|[^;]*;)/g)].map((m) => m[0]);

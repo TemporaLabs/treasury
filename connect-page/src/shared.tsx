@@ -14,7 +14,10 @@ export async function post(path: string, body: Record<string, unknown>): Promise
   return r.json();
 }
 
-export const reject = (reason: string, sent?: { hash?: string; index: number }) => post("/result", { rejected: true, reason, ...sent }).catch(() => undefined);
+/** This tab, for as long as it is loaded: a reload is another one, because it no longer hears from the wallet. */
+const TAB = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export const reject = (reason: string, sent?: { hash?: string; index: number }) => post("/result", { rejected: true, reason, tab: TAB, ...sent }).catch(() => undefined);
 
 /** The process behind this page has ended. A tab left open cannot know what was sent from another one, so it never says to run the command again. */
 export const GONE = "this page is no longer running; go back to your agent, and check your wallet's activity before anything is sent again";
@@ -28,6 +31,56 @@ export const rejected = (e: unknown) => {
   const code = typeof e === "object" && e && "code" in e ? (e as { code: unknown }).code : undefined;
   return code === 4001 || code === "ACTION_REJECTED" || /user (rejected|denied|cancel+ed)|rejected the request|request rejected/i.test(errText(e));
 };
+
+/**
+ * Takes the one ask a step gets, just before the wallet is asked to send it. False when a tab already took it: the
+ * wallet may have that prompt open, or have sent it, so this tab asks for nothing.
+ */
+export async function takeAsk(step: number): Promise<boolean> {
+  const r = await post("/result", { ask: step, tab: TAB });
+  if (r.ok) return true;
+  if (r["asked"] === true) return false;
+  throw new Error(r.reason ?? "the step could not be taken");
+}
+/** The wallet declined in this tab, so nothing was sent: the step may be asked for again. */
+export const giveBackAsk = (step: number) => post("/result", { unask: step, tab: TAB }).catch(() => undefined);
+
+/** Shown in place of the wallet button once another tab, or this one before a reload, asked the wallet for the step. */
+export function AlreadyAsked({ onEnd }: { onEnd: () => void }) {
+  return (
+    <>
+      <p className="oat-status" data-tone="bad">
+        Your wallet was already asked for this transaction, in another tab or before this page was reloaded, so it may already have been sent. This page will not ask for it again. Check
+        your wallet's activity, and reject any request still open there. If another tab is still working on it, use that tab. Otherwise end it here, and tell your agent what your wallet shows.
+      </p>
+      <button className="oat-btn" onClick={onEnd}>
+        End it here
+      </button>
+    </>
+  );
+}
+
+/** An ask from an earlier run that the wallet never answered. */
+export type Earlier = { at: string; where: string };
+
+/** Shown first when an earlier run asked this wallet for a transaction and never heard back: nothing is asked for until the owner has looked. */
+export function EarlierAsk({ earlier, onNotSent, onEnd }: { earlier: Earlier; onNotSent: () => void; onEnd: () => void }) {
+  return (
+    <>
+      <p className="oat-status" data-tone="bad">
+        An earlier command asked this wallet for a transaction on {earlier.where} ({new Date(earlier.at).toLocaleString()}) and never got an answer, so it may have been sent. Check your
+        wallet's activity, and reject any request still open there. If it was sent, end this page and tell your agent.
+      </p>
+      <button className="oat-btn" onClick={onEnd}>
+        It was sent, or I am not sure: end here
+      </button>
+      <button className="oat-text" onClick={onNotSent}>
+        I checked: it was not sent, and no request is open
+      </button>
+    </>
+  );
+}
+export const sayNotSent = (e: Earlier) => post("/result", { notSent: e.at });
 
 /** Base58, as Solana writes signatures: the page needs only the encoder, so it carries one rather than a dependency. */
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";

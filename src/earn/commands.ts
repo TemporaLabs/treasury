@@ -372,7 +372,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
       };
     }
     const c = chainOf(found);
-    const offer = offerOf(r, now());
+    const offer = offerOf(r);
     const steps = checkedSteps(r, found, intent, offer);
     const ready = offer.send !== null;
     return {
@@ -651,7 +651,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
           const amount = assetsAmount(p, amount_usdc);
           const r = await call((c, ownerToken) => c.deposits.prepare({ body: { product: p.id, amount: amount.amount, vaultTerms: { version: terms.version, sha256: terms.sha256 } } }, { ownerToken }));
           if (!r.ok) throw failure(`The API did not start the deposit into ${vaultLabel(p)}`, r);
-          const offer = offerOf(r.body, now());
+          const offer = offerOf(r.body);
           const steps = checkedSteps(r.body, p, depositIntent(p, owner, amount.raw), offer);
           return envelope(r.body, p, owner, steps, offer, "deposit");
         }),
@@ -710,7 +710,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
                 : { body: { kind: "all" }, intent: { kind: "all" } };
           const r = await call((c, ownerToken) => c.withdrawals.prepare({ body: { product: p.id, amount: form.body } }, { ownerToken }));
           if (!r.ok) throw failure(`The API did not start the withdrawal from ${vaultLabel(p)}`, r);
-          const offer = offerOf(r.body, now());
+          const offer = offerOf(r.body);
           const steps = checkedSteps(r.body, p, withdrawIntent(p, owner, form.intent), offer);
           return envelope(r.body, p, owner, steps, offer, "withdraw");
         }),

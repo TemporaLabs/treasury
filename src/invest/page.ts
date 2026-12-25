@@ -95,6 +95,7 @@ export async function openInvestPage(ownerInput: string, title: string, deps: In
       ...(current ? { step: { index: current.index, view: current.view, ask: current.ask } } : {}),
       ...(ending ? { ending } : {}),
     }),
+    sends: { step: () => (current?.ask.kind === "send" ? current.index : undefined), account: owner, where: INVEST_CHAIN.name },
     onReject: (body) => {
       if (!current) return;
       const why = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";

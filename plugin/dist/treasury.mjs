@@ -47694,6 +47694,25 @@ function readPendingAck() {
 function clearPendingAck() {
   rmSync(pendingAckPath(), { force: true });
 }
+var askedPath = () => join(dir(), "connect-asked.json");
+function allAsked() {
+  let text3;
+  try {
+    text3 = readFileSync(askedPath(), "utf8");
+  } catch (e4) {
+    if (e4.code === "ENOENT") return {};
+    throw e4;
+  }
+  const v = JSON.parse(text3);
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error(`${askedPath()} is not readable`);
+  return v;
+}
+var readAsked = (account) => allAsked()[account];
+var writeAsked = (account, a) => writeOwnerOnly(askedPath(), { ...allAsked(), [account]: a });
+var clearAsked = (account) => {
+  const { [account]: gone, ...rest } = allAsked();
+  if (gone) writeOwnerOnly(askedPath(), rest);
+};
 var planPath = () => join(dir(), "connect-plan.json");
 function writePlan(p) {
   writeOwnerOnly(planPath(), p);
@@ -53249,6 +53268,7 @@ import { randomBytes as randomBytes3, timingSafeEqual } from "crypto";
 var MAX_BODY_BYTES = 16 * 1024;
 var LOCK_MARGIN_MS = 6e4;
 var CANCEL_GRACE_MS = 3e4;
+var MAY_HAVE_BEEN_SENT = "the wallet was asked for this transaction and no answer came back, so it may have been sent: check the wallet's activity before anything is sent again";
 var same2 = (a, b) => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
@@ -53266,6 +53286,9 @@ async function serveOnce(flow) {
   let resolveDone;
   const done = new Promise((r) => resolveDone = r);
   let issued;
+  let asked;
+  const outstanding = () => asked !== void 0 && flow.sends?.step() === asked.step ? asked : void 0;
+  let earlier = flow.sends ? readAsked(flow.sends.account) : void 0;
   const json3 = (res, code, body) => {
     res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     res.end(JSON.stringify(body));
@@ -53302,7 +53325,7 @@ async function serveOnce(flow) {
           if (!same2(url2.searchParams.get("s") ?? "", secret)) return json3(res, 404, { ok: false, reason: "not found" });
           if (url2.pathname === "/info") {
             if (settled) return json3(res, 410, { ok: false, reason: "already finished" });
-            return json3(res, 200, { ...flow.info(), msLeft: Math.max(0, expiresAt - Date.now()) });
+            return json3(res, 200, { ...flow.info(), ...outstanding() ? { asked: true } : {}, ...earlier ? { earlier } : {}, msLeft: Math.max(0, expiresAt - Date.now()) });
           }
           if (url2.pathname === `/${flow.mode}`) {
             res.writeHead(200, {
@@ -53337,19 +53360,50 @@ async function serveOnce(flow) {
             return json3(res, 200, { ok: true, message });
           }
           if (body["rejected"] === true) {
-            const reason2 = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+            const said = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+            const open2 = outstanding();
+            const reason2 = open2 && body["hash"] === void 0 && body["tab"] !== open2.tab ? `${said}; ${MAY_HAVE_BEEN_SENT}` : said;
+            body["reason"] = reason2;
+            if (open2 && body["hash"] !== void 0) clearAsked(flow.sends.account);
             flow.onReject?.(body);
             finishWhenIdle({ ok: false, reason: reason2 });
+            return json3(res, 200, { ok: true });
+          }
+          if (body["notSent"] !== void 0) {
+            if (!flow.sends || !earlier || body["notSent"] !== earlier.at) return json3(res, 409, { ok: false, reason: "there is no such earlier transaction" });
+            clearAsked(flow.sends.account);
+            earlier = void 0;
+            return json3(res, 200, { ok: true });
+          }
+          if (body["ask"] !== void 0 || body["unask"] !== void 0) {
+            const tab = body["tab"];
+            if (typeof tab !== "string" || tab === "" || tab.length > 64) return json3(res, 400, { ok: false, reason: "no tab named" });
+            const open2 = outstanding();
+            if (body["unask"] !== void 0) {
+              if (open2?.tab === tab && open2.step === body["unask"]) {
+                asked = void 0;
+                clearAsked(flow.sends.account);
+              }
+              return json3(res, 200, { ok: true });
+            }
+            if (open2 || busy || deferred) return json3(res, 409, { ok: false, asked: true, reason: "the wallet was already asked for this step" });
+            if (earlier) return json3(res, 409, { ok: false, reason: "an earlier transaction your wallet was asked for has no answer yet; reload this page to deal with it first" });
+            const step = flow.sends?.step();
+            if (flow.sends === void 0 || step === void 0 || step !== body["ask"]) return json3(res, 409, { ok: false, reason: "that step is not the one to send" });
+            writeAsked(flow.sends.account, { at: (/* @__PURE__ */ new Date()).toISOString(), where: flow.sends.where });
+            asked = { step, tab };
             return json3(res, 200, { ok: true });
           }
           if (busy) return json3(res, 409, { ok: false, reason: "already in progress" });
           busy = true;
           try {
+            const open2 = outstanding();
             const r = await flow.accept(body, { nonce: secret, origin, ...issued ? { message: issued.message, challengedAddress: issued.address } : {} });
             if (!r.ok) {
               if (r.fatal) finish({ ok: false, reason: r.reason });
               return json3(res, 400, { ok: false, reason: r.reason });
             }
+            if (open2 && body["build"] !== true) clearAsked(flow.sends.account);
             if (r.final) finish({ ok: true, value: r.value });
             return json3(res, 200, { ok: true, ...r.reply });
           } finally {
@@ -53422,7 +53476,7 @@ async function serveOnce(flow) {
   }
   const timer = setTimeout(
     // A cancel still waiting on a check is the operator's reason; it wins over the clock.
-    () => finish(deferred ?? { ok: false, reason: flow.timeoutReason?.() ?? `nothing happened in the browser within ${Math.round(flow.ttlMs / 6e4)} minutes` }),
+    () => finish(deferred ?? { ok: false, reason: outstanding() ? `the ${Math.round(flow.ttlMs / 6e4)}-minute limit ran out; ${MAY_HAVE_BEEN_SENT}` : flow.timeoutReason?.() ?? `nothing happened in the browser within ${Math.round(flow.ttlMs / 6e4)} minutes` }),
     flow.ttlMs
   );
   timer.unref();
@@ -53516,6 +53570,7 @@ async function openInvestPage(ownerInput, title, deps) {
       ...current ? { step: { index: current.index, view: current.view, ask: current.ask } } : {},
       ...ending ? { ending } : {}
     }),
+    sends: { step: () => current?.ask.kind === "send" ? current.index : void 0, account: owner, where: INVEST_CHAIN.name },
     onReject: (body) => {
       if (!current) return;
       const why = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
@@ -53619,7 +53674,7 @@ function ownerWallet(ownerInput, title, deps = {}) {
   };
 }
 var payloadOf2 = (s2) => s2.payload;
-function offered(r, ready, now, sent) {
+function offered(r, ready, sent) {
   const rid = r.requestId;
   const ranOut = `request ${rid} ran out before it was finished; nothing more is sent for it${sent ? "" : ". Run the command again"}`;
   const next = r.next;
@@ -53644,9 +53699,8 @@ function offered(r, ready, now, sent) {
         throw new Error(`the API answered with a next action this client does not know (${String(next.kind)}); nothing is sent. Read request ${rid} with \`treasury invest request\`.`);
     }
   }
-  const lapsed = (iso) => iso !== void 0 && !(Date.parse(String(iso)) > now);
-  if (ready.length > 0 && (lapsed(r.expiresAt) || ready.some((s2) => lapsed(payloadOf2(s2)?.expiresAt)))) throw new Error(`${ranOut}.`);
-  return ready;
+  if (ready.length > 0) throw new Error(`the API did not say what comes next for request ${rid}; nothing is sent. Read it with \`treasury invest request\`.`);
+  return [];
 }
 async function drive(first, owner, o2, deps) {
   const acted = [];
@@ -53673,7 +53727,7 @@ async function carry2(first, owner, o2, deps, acted) {
     }
     if (FINAL_STATES.includes(request.state)) return { request, settled: true, acted };
     const keyOf2 = (s2) => `${s2.stepId}#${String(payloadOf2(s2)?.generation)}`;
-    const ready = offered(request, request.steps.filter((s2) => s2.state === "ready" && payloadOf2(s2) !== void 0 && !answered.has(keyOf2(s2))), deps.now(), acted.some((a) => a.kind === "send"));
+    const ready = offered(request, request.steps.filter((s2) => s2.state === "ready" && payloadOf2(s2) !== void 0 && !answered.has(keyOf2(s2))), acted.some((a) => a.kind === "send"));
     const next = ready[0];
     if (next) {
       const sent = acted.find((a) => a.kind === "send");
@@ -66939,22 +66993,22 @@ function intentOf(r, p, owner) {
   return void 0;
 }
 var payloadOf3 = (s2) => s2.payload;
-function offerOf(r, now) {
+function offerOf(r) {
   const rid = r.requestId;
   const read = `read the request again with \`treasury earn request --request_id ${rid}\``;
-  const hash4 = r.steps.map((s3) => s3.verification?.hash).filter((h) => typeof h === "string").at(-1);
+  const hash4 = r.steps.map((s2) => s2.verification?.hash).filter((h) => typeof h === "string").at(-1);
   const again = `first check ${hash4 !== void 0 ? `what transaction ${String(hash4)} did` : "the wallet's activity for a step already sent"}; only then start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
   if (FINAL_STATES.includes(r.state)) return { send: null, why: `Request ${rid} is ${r.state}: there is nothing more to send for it.` };
   const next = r.next;
-  const ready = (id) => r.steps.find((s3) => s3.stepId === id && s3.state === "ready" && payloadOf3(s3) !== void 0);
+  const ready = (id) => r.steps.find((s2) => s2.stepId === id && s2.state === "ready" && payloadOf3(s2) !== void 0);
   if (next !== void 0) {
     switch (next.kind) {
       case "send": {
-        const s3 = ready(next.stepId);
-        if (!s3 || next.generation !== void 0 && payloadOf3(s3).generation !== next.generation) {
+        const s2 = ready(next.stepId);
+        if (!s2 || next.generation !== void 0 && payloadOf3(s2).generation !== next.generation) {
           return { send: null, why: `The API offers step ${String(next.stepId)}, which this answer does not hold ready to send: ${read}.` };
         }
-        return { send: s3 };
+        return { send: s2 };
       }
       case "wait":
         return { send: null, why: `Nothing to send now: ${typeof next.reason === "string" && next.reason !== "" ? next.reason : "a step is still being recorded"}. Wait${typeof next.retryAfterMs === "number" ? ` ${Math.ceil(next.retryAfterMs / 1e3)} s` : ""}, then ${read}.` };
@@ -66975,11 +67029,7 @@ function offerOf(r, now) {
         return { send: null, why: `The API answered with a next action this client does not know (${String(next.kind)}): nothing is sent; read the request again with \`treasury earn request --request_id ${rid}\`.` };
     }
   }
-  const s2 = r.steps.find((x) => x.state === "ready" && payloadOf3(x) !== void 0);
-  if (!s2) return { send: null, why: `Nothing to send now: ${read} until a step is \`ready\`.` };
-  const lapsed = (iso) => iso !== void 0 && !(Date.parse(iso) > now);
-  if (lapsed(r.expiresAt) || lapsed(payloadOf3(s2).expiresAt)) return { send: null, why: `Request ${rid} ran out before step ${s2.stepId} was sent; nothing more is sent for it. To go on, ${again}.` };
-  return { send: s2 };
+  return { send: null, why: `The API did not say what comes next for request ${rid}: nothing is sent; ${read}.` };
 }
 function describeCall(p, to, data) {
   const d = decodeFunctionData({ abi: erc4626Abi2, data });
@@ -67212,7 +67262,7 @@ function buildCommands(deps = {}) {
       };
     }
     const c = chainOf(found);
-    const offer = offerOf(r, now());
+    const offer = offerOf(r);
     const steps = checkedSteps(r, found, intent, offer);
     const ready = offer.send !== null;
     return {
@@ -67460,7 +67510,7 @@ function buildCommands(deps = {}) {
           const amount = assetsAmount(p, amount_usdc);
           const r = await call3((c, ownerToken) => c.deposits.prepare({ body: { product: p.id, amount: amount.amount, vaultTerms: { version: terms.version, sha256: terms.sha256 } } }, { ownerToken }));
           if (!r.ok) throw failure3(`The API did not start the deposit into ${vaultLabel(p)}`, r);
-          const offer = offerOf(r.body, now());
+          const offer = offerOf(r.body);
           const steps = checkedSteps(r.body, p, depositIntent(p, owner, amount.raw), offer);
           return envelope2(r.body, p, owner, steps, offer, "deposit");
         })
@@ -67511,7 +67561,7 @@ function buildCommands(deps = {}) {
           })() : { body: { kind: "all" }, intent: { kind: "all" } };
           const r = await call3((c, ownerToken) => c.withdrawals.prepare({ body: { product: p.id, amount: form.body } }, { ownerToken }));
           if (!r.ok) throw failure3(`The API did not start the withdrawal from ${vaultLabel(p)}`, r);
-          const offer = offerOf(r.body, now());
+          const offer = offerOf(r.body);
           const steps = checkedSteps(r.body, p, withdrawIntent(p, owner, form.intent), offer);
           return envelope2(r.body, p, owner, steps, offer, "withdraw");
         })
@@ -67972,6 +68022,7 @@ async function runConfirmSolana(intent, session, deps) {
     assets: deps.assets,
     ports: deps.ports,
     info: () => ({ mode: "confirm", appId: deps.appId, ...core.info() }),
+    sends: { step: () => done.length === 0 ? 0 : void 0, account: session.account, where: "Solana" },
     accept: async (body) => {
       if (body["build"] === true) {
         const b = await core.build();
@@ -68508,7 +68559,7 @@ async function runConnect(deps = {}) {
   if (result.ok) writeSession(result.value);
   return { result, url: handle.url, opened };
 }
-async function serveConfirm(core, total, ttlMs, deps) {
+async function serveConfirm(core, account, total, ttlMs, deps) {
   const { done } = core;
   const handle = await serveOnce({
     mode: "confirm",
@@ -68521,6 +68572,7 @@ async function serveConfirm(core, total, ttlMs, deps) {
     assets: assets(),
     ports: connectPorts(),
     info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
+    sends: { step: () => done.length < total() ? done.length : void 0, account, where: CHAIN_INFO[core.chainId].name },
     accept: async (body) => {
       const r = await core.accept(body["index"], body["hash"]);
       if (!r.ok) return r;
@@ -68814,7 +68866,7 @@ function buildConnectCommands(deps = {}) {
       throw e4;
     }
     await api.pageOpen({ ok: true });
-    const r = await serveConfirm(core, core.total, ttlMs, { ...deps, ...open2 ? { open: open2 } : {} });
+    const r = await serveConfirm(core, getAddress(session.account), core.total, ttlMs, { ...deps, ...open2 ? { open: open2 } : {} });
     await core.settle();
     return vaultOutcome(core, session, r);
   };
