@@ -307,7 +307,7 @@ describe("invest deposit", () => {
     const failing = wallet(log, () => {
       throw new Error("not confirmed sent: network error. Check your wallet's activity on BNB Chain before trying again");
     });
-    await expect(run(client, failing, "invest_deposit", { product: PRODUCT, amount_usdt: "100" })).rejects.toThrow(/not confirmed sent.*request req_1.*before trying again/);
+    await expect(run(client, failing, "invest_deposit", { product: PRODUCT, amount_usdt: "100" })).rejects.toThrow(/not confirmed sent.*request req_1: check the wallet's activity on BNB Chain and read it with .*before trying again/);
     expect(log).not.toContain("api:submit:s2");
   });
 

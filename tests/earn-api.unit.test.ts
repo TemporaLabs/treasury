@@ -873,6 +873,13 @@ describe("earn submit", () => {
     expect(await message({ retryAfter: undefined })).toBe(`${start} (rate_limited). ${end}`);
   });
 
+  it("a vault list that cannot be read after the hash is recorded gives the API's code, never its text", async () => {
+    const log: Log = [];
+    const client = mcp(log, { submit: () => landed(), products: () => ({ ok: false, status: 429, error: { code: "rate_limited", message: "Too many requests. Try again shortly.", outcome: "refused" }, retryAfter: 5 }) });
+    const e = (await fails(log, client, "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX }).catch((x: Error) => x)) as Error;
+    expect(e.message).toBe(`The API recorded transaction ${TX} for step s1. The vault list could not be read from the Tempora API (rate_limited). Do not send that transaction again`);
+  });
+
   it("a next step that fails the check is refused, saying the hash was recorded", async () => {
     const log: Log = [];
     const bad = req({ steps: [{ ...approveStep(), state: "landed" }, depositStep(STRANGER)] });
@@ -895,15 +902,23 @@ describe("earn request", () => {
     it("next: send that step: it is shown, with what to send", async () => {
       const { out, sends } = await shown(status({ next: { kind: "send", stepId: "s1", generation: 1 } }));
       expect(sends).toEqual(["s1"]);
-      expect(out.next_step).toMatch(/^Send step s1/);
+      expect(out.next_step).toMatch(/^Send step s1.*If it was already sent, do not send it again: submit its hash/);
     });
 
     it("next: expired: nothing is shown to send, and the deposit is started again", async () => {
       const { out, sends } = await shown(status({ next: { kind: "expired", startAgain: true } }));
       expect(sends).toEqual([]);
       expect(out.next_step).not.toMatch(/Send step/);
-      expect(out.next_step).toMatch(/ran out.*`treasury earn prepare_deposit`/);
+      expect(out.next_step).toMatch(/ran out.*first check the wallet's activity for a step already sent; only then start again with `treasury earn prepare_deposit`/);
       expect(out.signer_rules).toBeUndefined();
+    });
+
+    it("a request that ran out with a transaction on record: that transaction is checked before anything is started again", async () => {
+      const landedStep = { ...approveStep(), state: "landed", verification: { hash: TX } };
+      const first = new RegExp(`ran out.*To go on, first check what transaction ${TX} did; only then start again with \`treasury earn prepare_deposit\``);
+      expect((await shown(status({ next: { kind: "expired", startAgain: true } }, [landedStep, waitingStep("s2", "s1")]))).out.next_step).toMatch(first);
+      const late = status({ expiresAt: iso(NOW - 1) }, [landedStep, depositStep()]);
+      expect((await shown(late)).out.next_step).toMatch(first);
     });
 
     it("next: hand_back: nothing is sent again; the hash is handed back", async () => {

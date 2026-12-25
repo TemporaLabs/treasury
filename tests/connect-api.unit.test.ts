@@ -325,6 +325,21 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
 });
 
 describe("connect plan: each EVM leg is one API request, driven in order on one page", () => {
+  const SAID = "The deposit failed on chain. Nothing was moved. You may send again in a new request.";
+  it.each<[string, NonNullable<StandIn["bend"]>, RegExp]>([
+    ["the step", (r) => Object.assign(r, { steps: r.steps.map((s, i) => (i === 0 ? { ...s, state: "reverted", verification: { hash: H(1), message: SAID } } : s)) }), /is reverted: the API reads this step as reverted; read the request with/],
+    ["the request", (r) => Object.assign(r, { next: { kind: "failed", reason: SAID } }), /request req_1 failed; read it with/],
+  ])("a failure the API reads after a send is told in this client's own words, never with the API's sentence about sending again: %s", async (_n, bend, own) => {
+    api.bend = (r, event) => (event === "submit" ? bend(r, event) : r);
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    const out = await run;
+    expect(out["status"]).toBe("stopped");
+    expect(String(out["reason"])).toMatch(own);
+    expect(JSON.stringify([reply, out])).not.toMatch(/send again/);
+  });
+
   it("a recorded leg that pays an account other than the connected one is refused before any page opens", async () => {
     const legs = `deposit ${vault.symbol} 1`;
     const first = await cmd("connect_plan", { legs });

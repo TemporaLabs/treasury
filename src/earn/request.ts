@@ -53,7 +53,9 @@ export type Offer = { send: Step; why?: undefined } | { send: null; why: string 
 export function offerOf(r: Request, now: number): Offer {
   const rid = r.requestId;
   const read = `read the request again with \`treasury earn request --request_id ${rid}\``;
-  const again = `start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
+  // A step whose transaction is on record is looked up before anything is started again.
+  const hash = r.steps.map((s) => (s as { verification?: { hash?: unknown } }).verification?.hash).filter((h) => typeof h === "string").at(-1);
+  const again = `first check ${hash !== undefined ? `what transaction ${String(hash)} did` : "the wallet's activity for a step already sent"}; only then start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
   if (FINAL_STATES.includes(r.state)) return { send: null, why: `Request ${rid} is ${r.state}: there is nothing more to send for it.` };
   const next = (r as { next?: Next }).next;
   const ready = (id: unknown) => r.steps.find((s) => s.stepId === id && s.state === "ready" && payloadOf(s) !== undefined);
@@ -76,7 +78,7 @@ export function offerOf(r: Request, now: number): Offer {
       case "done":
         return { send: null, why: `Request ${rid} is done: there is nothing more to send for it.` };
       case "failed":
-        return { send: null, why: `Request ${rid} failed${typeof next.reason === "string" ? `: ${next.reason}` : ""}. Nothing more is sent for it; ${read}.` };
+        return { send: null, why: `Request ${rid} failed${hash === undefined && typeof next.reason === "string" ? `: ${next.reason}` : ""}. Nothing more is sent for it; ${read}.` };
       case "cancelled":
         return { send: null, why: `Request ${rid} was cancelled${next.sent === true ? " after a step was sent" : ""}: there is nothing more to send for it.` };
       case "expired":
@@ -177,7 +179,7 @@ export function nextStep(r: Request, p: VaultProduct, owner: Address, prepared: 
   const ready = offer.send;
   const later = r.steps.filter((s) => s !== ready && s.state === "waiting");
   return (
-    `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. ` +
+    `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. If it was already sent, do not send it again: submit its hash. ` +
     `Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`${ownerRunsIt()}.` +
     (later.length > 0
       ? ` Step ${later.map((s) => s.stepId).join(", ")} is prepared after that: read the request with \`treasury earn request --request_id ${rid}\` until it is \`ready\`, then send it and submit its hash the same way.`

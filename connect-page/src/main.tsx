@@ -30,7 +30,7 @@ const robinhoodChain = { ...robinhood, rpcUrls: { default: { http: ["https://rpc
 // viem's BNB Chain definition names a third-party RPC; a wallet asked to add the chain gets the chain's own public one.
 const bnbChain = { ...bsc, rpcUrls: { default: { http: ["https://bsc-dataseed.bnbchain.org"] } } };
 import { CSS } from "./styles";
-import { secret, type WalletType, post, reject, errText, type Phase, rejected, fmt, base58, fromBase64, Page, Status, WalletMark, CheckMark, ButtonIcon } from "./shared";
+import { GONE, secret, type WalletType, post, reject, errText, type Phase, rejected, fmt, base58, fromBase64, Page, Status, WalletMark, CheckMark, ButtonIcon } from "./shared";
 import { Invest, type InvestInfo } from "./invest";
 import { Plan, type PlanInfo } from "./plan";
 
@@ -300,6 +300,8 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
   const call = calls[next];
   const shown = call ?? calls[calls.length - 1]!;
   const [sent, setSent] = useState<{ step: number; hash: string }[]>([]);
+  // Once an earlier step was sent, running the command again would send that one again.
+  const goBack = next > 0 ? "an earlier step was sent, so go back to your agent and do not start again" : "run the command again";
 
   // What the wallet held when the page opened, and what that means for the steps still to go.
   const held = info.balances ? BigInt(info.balances.asset) : undefined;
@@ -327,13 +329,13 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       // process holds now, checked, never a copy this tab kept. The page may also have sat open past the flow's time
       // limit; ask before the wallet is asked, and leave a minute for the wallet's own prompt.
       const live = (await fetch(`/info?s=${secret}`).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { msLeft?: number; next?: number; calls?: Call[] } | undefined;
-      if (!live) throw new Error("this page has expired; run the command again");
+      if (!live) throw new Error(GONE);
       // Another tab of this page may have handled this step already: never send it twice. Only this
       // tab is stale, so it stops here without reporting a rejection, which would end the whole flow.
       if (live.next !== next) {
         return setPhase({ text: "This step was already handled, perhaps in another tab. Close this tab and use the other one.", tone: "bad", done: true });
       }
-      if ((live.msLeft ?? 0) < 60_000) throw new Error("less than a minute is left on this page; run the command again");
+      if ((live.msLeft ?? 0) < 60_000) throw new Error(`less than a minute is left on this page; ${goBack}`);
       const now = live.calls?.[next];
       if (live.calls) setCalls(live.calls);
       if (!now || !now.to || !now.data) {
@@ -347,7 +349,7 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       const est = BigInt((await provider.request({ method: "eth_estimateGas", params: [tx] })) as string);
       // The wallet's network switch can sit open: read the time left again just before the send.
       const left = (await fetch(`/info?s=${secret}`).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { msLeft?: number } | undefined;
-      if (!left || (left.msLeft ?? 0) < 60_000) throw new Error("less than a minute is left on this page; run the command again");
+      if (!left || (left.msLeft ?? 0) < 60_000) throw new Error(`less than a minute is left on this page; ${goBack}`);
       stage = "send";
       hash = (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: `0x${info.chainId.toString(16)}`, gas: `0x${((est * 3n) / 2n).toString(16)}` }] })) as string;
       const sentHash = hash;
@@ -381,13 +383,13 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       }
       // The wallet was asked to send and failed without a hash: whether it went out is not known here.
       if (stage === "send") {
-        setPhase({ text: `Not confirmed sent: your wallet returned an error without a transaction hash, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity on ${info.chainName} before running the command again.`, tone: "bad", done: true });
+        setPhase({ text: `Not confirmed sent: your wallet returned an error without a transaction hash, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity on ${info.chainName} before ${next > 0 ? "anything else" : "running the command again"}.`, tone: "bad", done: true });
         return void (await reject(`not confirmed sent: the wallet returned an error without a transaction hash; it may or may not have been sent: ${text}`));
       }
       setPhase({ text: `Not sent: ${text}`, tone: "bad", done: true });
       await reject(text);
     }
-  }, [wallet, call, info.chainId, info.chainName, calls.length, next, shortfall]);
+  }, [wallet, call, info.chainId, info.chainName, calls.length, next, shortfall, goBack]);
 
   const cancel = async () => {
     setPhase({ text: "Cancelled. Nothing more will be sent.", tone: "bad", done: true });
@@ -674,7 +676,7 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
     try {
       setPhase({ text: "Preparing the transaction.", busy: true });
       const live = (await fetch(`/info?s=${secret}`).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { msLeft?: number; next?: number } | undefined;
-      if (!live) throw new Error("this page has expired; run the command again");
+      if (!live) throw new Error(GONE);
       if (live.next !== 0) return setPhase({ text: "This transaction was already handled, perhaps in another tab. Close this tab.", tone: "bad", done: true });
       if ((live.msLeft ?? 0) < 60_000) throw new Error("less than a minute is left on this page; run the command again");
       const built = await post("/result", { build: true });
@@ -805,7 +807,7 @@ async function main() {
   const res = await fetch(`/info?s=${encodeURIComponent(secret)}`).catch(() => undefined);
   if (!res?.ok) {
     return root.render(
-      <Page mark={<WalletMark />} title="This page has expired" lede="Run the command again from your agent to get a new one.">
+      <Page mark={<WalletMark />} title="This page has expired" lede="Go back to your agent. If you confirmed anything here, check your wallet's activity before you start again.">
         {null}
       </Page>,
     );

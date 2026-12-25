@@ -16,7 +16,7 @@ import { CHAIN_INFO, chainIdForKey, isSupportedChainId, supportedChainIds, type 
 import { EARN } from "../config/earn.js";
 import { DISCLOSURES } from "../disclosures.js";
 import { INVEST } from "../config/invest.js";
-import { apiUrl, failure } from "../invest/api.js";
+import { apiUrl, codeOf, failure } from "../invest/api.js";
 import { linksFor } from "../links.js";
 import { listVaults } from "../registry.js";
 import { parseAmount } from "../units.js";
@@ -48,9 +48,10 @@ export function chainOf(p: VaultProduct): { chain: ChainKey | null; chainId: num
 }
 
 /** The vaults the API lists now. A list that cannot be read is an error, never an empty list. */
-export async function vaultProducts(mcp: McpClient): Promise<Product[]> {
+export async function vaultProducts(mcp: McpClient, sent = false): Promise<Product[]> {
   const r = await mcp.products.list({});
-  if (!r.ok) throw failure("The vault list could not be read from the Tempora API", r);
+  const what = "The vault list could not be read from the Tempora API";
+  if (!r.ok) throw sent ? new Error(`${what} (${codeOf(r)})`) : failure(what, r);
   return r.body.products.filter((p) => p.kind === "vault");
 }
 

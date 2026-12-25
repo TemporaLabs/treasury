@@ -53690,7 +53690,7 @@ async function carry2(first, owner, o2, deps, acted) {
         if (o2.did && ask.kind === "send") o2.did.transferAsked = true;
         const answer = await deps.wallet.ask(view2, ask).catch((e4) => {
           const why = e4 instanceof Error ? e4.message : String(e4);
-          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: read it with \`treasury invest request\` before trying again` : why);
+          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again` : why);
         });
         if (o2.did && ask.kind === "sign_bytes") o2.did.enrolled = true;
         answered.add(keyOf2(step));
@@ -53710,8 +53710,10 @@ async function carry2(first, owner, o2, deps, acted) {
               `the transfer was sent from your wallet (transaction ${value}), but the API ${notRecorded(r2)} it (${codeOf(r2)}). Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`
             );
           }
-          const again = r2.error.code === "request_expired" && !acted.some((a) => a.kind === "send") ? " The request expired before the API took the signature: run the command again." : "";
-          throw new Error(`${failure3(`The API did not take step ${step.stepId} of request ${request.requestId}`, r2).message}${again}`);
+          const what = `The API did not take step ${step.stepId} of request ${request.requestId}`;
+          if (acted.some((a) => a.kind === "send")) throw new Error(`${what} (${codeOf(r2)})`);
+          const again = r2.error.code === "request_expired" ? " The request expired before the API took the signature: run the command again." : "";
+          throw new Error(`${failure3(what, r2).message}${again}`);
         }
         request = r2.body;
       }
@@ -66726,9 +66728,10 @@ function chainOf(p) {
   const id = chainOfCaip2(p.vault.chain);
   return { chain: id === void 0 ? null : CHAIN_INFO[id].key, chainId: id ?? null, caip2: p.vault.chain };
 }
-async function vaultProducts(mcp) {
+async function vaultProducts(mcp, sent = false) {
   const r = await mcp.products.list({});
-  if (!r.ok) throw failure3("The vault list could not be read from the Tempora API", r);
+  const what = "The vault list could not be read from the Tempora API";
+  if (!r.ok) throw sent ? new Error(`${what} (${codeOf(r)})`) : failure3(what, r);
   return r.body.products.filter((p) => p.kind === "vault");
 }
 var chainKeys = (withSolana) => [...supportedChainIds.map((id) => CHAIN_INFO[id].key), ...withSolana ? ["solana"] : []];
@@ -66939,7 +66942,8 @@ var payloadOf3 = (s2) => s2.payload;
 function offerOf(r, now) {
   const rid = r.requestId;
   const read = `read the request again with \`treasury earn request --request_id ${rid}\``;
-  const again = `start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
+  const hash4 = r.steps.map((s3) => s3.verification?.hash).filter((h) => typeof h === "string").at(-1);
+  const again = `first check ${hash4 !== void 0 ? `what transaction ${String(hash4)} did` : "the wallet's activity for a step already sent"}; only then start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
   if (FINAL_STATES.includes(r.state)) return { send: null, why: `Request ${rid} is ${r.state}: there is nothing more to send for it.` };
   const next = r.next;
   const ready = (id) => r.steps.find((s3) => s3.stepId === id && s3.state === "ready" && payloadOf3(s3) !== void 0);
@@ -66962,7 +66966,7 @@ function offerOf(r, now) {
       case "done":
         return { send: null, why: `Request ${rid} is done: there is nothing more to send for it.` };
       case "failed":
-        return { send: null, why: `Request ${rid} failed${typeof next.reason === "string" ? `: ${next.reason}` : ""}. Nothing more is sent for it; ${read}.` };
+        return { send: null, why: `Request ${rid} failed${hash4 === void 0 && typeof next.reason === "string" ? `: ${next.reason}` : ""}. Nothing more is sent for it; ${read}.` };
       case "cancelled":
         return { send: null, why: `Request ${rid} was cancelled${next.sent === true ? " after a step was sent" : ""}: there is nothing more to send for it.` };
       case "expired":
@@ -67039,7 +67043,7 @@ function nextStep(r, p, owner, prepared, offer) {
   if (offer.send === null) return `${offer.why}${untouched}`;
   const ready = offer.send;
   const later = r.steps.filter((s2) => s2 !== ready && s2.state === "waiting");
-  return `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`${ownerRunsIt()}.` + (later.length > 0 ? ` Step ${later.map((s2) => s2.stepId).join(", ")} is prepared after that: read the request with \`treasury earn request --request_id ${rid}\` until it is \`ready\`, then send it and submit its hash the same way.` : "") + untouched;
+  return `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. If it was already sent, do not send it again: submit its hash. Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`${ownerRunsIt()}.` + (later.length > 0 ? ` Step ${later.map((s2) => s2.stepId).join(", ")} is prepared after that: read the request with \`treasury earn request --request_id ${rid}\` until it is \`ready\`, then send it and submit its hash the same way.` : "") + untouched;
 }
 var SIGNER_RULES = [
   "Before the first step, check that no signing page or wallet prompt from an earlier request for the same vault is still open. Confirmed as well as this one, it would move the money twice.",
@@ -67546,7 +67550,7 @@ function buildCommands(deps = {}) {
             );
           }
           try {
-            return view2(r.body, await products(m), owner);
+            return view2(r.body, await vaultProducts(m, true), owner);
           } catch (e4) {
             throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${(e4 instanceof Error ? e4.message : String(e4)).replace(/\.$/, "")}. Do not send that transaction again`);
           }
@@ -67999,7 +68003,7 @@ function issueAckForDigest(digest, now) {
 }
 function checkAckDigest(code, pending, digest, now) {
   const again = "run the same command without --ack, post its `acknowledgement` to the operator, and wait for their yes";
-  if (!pending) throw new Error(`refused: no acknowledgement is pending; ${again}`);
+  if (!pending) throw new Error(`refused: no acknowledgement is pending; if an earlier run used this code, check the wallet's activity for what it sent first. Otherwise ${again}`);
   if (code.trim().toLowerCase() !== pending.code) throw new Error(`refused: --ack ${code} is not the pending acknowledgement's code; ${again}`);
   const expires = Date.parse(pending.expiresAtIso);
   if (!Number.isFinite(expires) || now.getTime() > expires) throw new Error(`refused: the acknowledgement expired at ${pending.expiresAtIso}; ${again}`);
@@ -68088,7 +68092,7 @@ function checkPlanLeg(code, leg, plan, digest, now) {
   const ended = plan.legs.find((l) => l.status !== "pending" && l.status !== "completed");
   if (ended && ended.leg !== leg) {
     throw new Error(
-      ended.status === "running" ? `refused: leg ${ended.leg} is still running, or its run never finished; no later leg runs until it has completed` : `refused: the plan ended at leg ${ended.leg} (${ended.status}), so no later leg runs; ${again}`
+      ended.status === "running" ? `refused: leg ${ended.leg} is still running, or its run never finished; no later leg runs until it has completed` : `refused: the plan ended at leg ${ended.leg} (${ended.status}), so no later leg runs; check what it sent (\`connect plan --status\`) before you ${again}`
     );
   }
   if (plan.legs[i].status !== "pending") throw new Error(`refused: leg ${leg} has already run (${plan.legs[i].status})`);
@@ -68210,7 +68214,7 @@ var offered2 = (r, s2) => {
   const n = nextOf(r);
   return n.kind === "send" && n.stepId === s2.stepId && s2.state === "ready" && payloadOf4(s2)?.generation === n.generation;
 };
-function nextStops(r, read, again) {
+function nextStops(r, read, again, sent) {
   const n = nextOf(r);
   switch (n.kind) {
     case "send":
@@ -68221,7 +68225,7 @@ function nextStops(r, read, again) {
     case "hand_back":
       return `the API asks for the hash of step ${String(n.stepId)}: it may already have been sent. Do not send it again; read the request with ${read}`;
     case "failed":
-      return `request ${r.requestId} failed${typeof n.reason === "string" ? `: ${n.reason}` : ""}; read it with ${read}`;
+      return `request ${r.requestId} failed${!sent && typeof n.reason === "string" ? `: ${n.reason}` : ""}; read it with ${read}`;
     case "cancelled":
       return `request ${r.requestId} was cancelled${n.sent === true ? " after a step was sent" : ""}; read it with ${read}`;
     case "expired":
@@ -68252,7 +68256,7 @@ async function startVaultCore(leg, session, deps, deadline) {
   }
   const again = `run the command again`;
   for (; ; ) {
-    const stops = nextStops(request, read, again);
+    const stops = nextStops(request, read, again, false);
     if (stops) {
       await cancel();
       throw new Error(`${stops}. Nothing was sent`);
@@ -68330,7 +68334,7 @@ async function startVaultCore(leg, session, deps, deadline) {
   };
   const verdictOf = (s2) => {
     const v = s2.verification;
-    if (FAILED[s2.state]) return { verified: FAILED[s2.state], detail: v?.message ?? `the API reads this step as ${s2.state}` };
+    if (FAILED[s2.state]) return { verified: FAILED[s2.state], detail: `the API reads this step as ${s2.state}; read the request with ${read}` };
     if (LANDED.includes(s2.state)) return v?.alsoMoved?.length ? { verified: "extra_transfer", alsoMoved: v.alsoMoved, detail: "the wallet moved more than this call in the same transaction" } : { verified: "matched" };
     return { verified: "unverified", detail: `the API reads this step as ${s2.state}; read the request with ${read}` };
   };
@@ -68411,7 +68415,7 @@ async function startVaultCore(leg, session, deps, deadline) {
           Object.assign(entry, v);
           return { ok: true, kind: "finished", reply: { finished: true, verdict: v } };
         }
-        const stops = nextStops(request, read, `first check on ${CHAIN_INFO[leg.chainId].name} what transaction ${hash4} did; only then start a new ${leg.action}`);
+        const stops = nextStops(request, read, `first check on ${CHAIN_INFO[leg.chainId].name} what transaction ${hash4} did; only then start a new ${leg.action}`, true);
         if (stops) return stop(stops, v.verified === "unverified" ? void 0 : v);
         const n = nextOf(request);
         const nextReady = request.steps.find((x, j) => j > index2 && offered2(request, x) && !sent.has(x.stepId));
@@ -69087,11 +69091,12 @@ function buildConnectCommands(deps = {}) {
     const account = session?.account;
     const evmPending = plan.legs.some((l) => !isSolana(l) && l.status === "pending");
     const listed = plan.legs.some((l) => !isSolana(l)) ? await vaultProducts(deps.mcp ?? mcpClient()) : [];
+    const earlier = plan.legs.some((l) => l.status !== "pending");
     const legDigest = (l) => isSolana(l) ? legSolana(l, solSession).digest : legVault(l, session, listed).digest;
     for (const l of plan.legs.filter((x) => x.status === "pending")) {
       if (legDigest(l) !== l.digest) {
         const who = isSolana(l) ? solSession.account : account;
-        throw new Error(`refused: leg ${l.leg} is not what the operator acknowledged for the connected account ${who} (the account, an amount or a share balance changed); make a new plan with \`connect plan --legs\``);
+        throw new Error(`refused: leg ${l.leg} is not what the operator acknowledged for the connected account ${who} (the account, an amount or a share balance changed); ${earlier ? "an earlier leg already ran, so make a new plan only for what is left," : "make a new plan"} with \`connect plan --legs\``);
       }
     }
     const api = session && evmPending ? ownerApi(session) : void 0;
@@ -69100,7 +69105,7 @@ function buildConnectCommands(deps = {}) {
       if (!r.ok) {
         const why = "thrown" in r ? r.thrown instanceof Error ? r.thrown.message : String(r.thrown) : failure3("The Tempora API sign-in did not complete", r).message;
         await api.pageOpen({ ok: false, reason: why });
-        throw new Error(`${why} (no page opened for the plan and nothing was sent)`);
+        throw new Error(`${why} (no page opened for the plan and nothing was sent${earlier ? " by this run; an earlier leg already ran, so do not start the plan again: `connect plan --status` lists what each leg did" : ""})`);
       }
       await api.pageOpen({ ok: true });
     }

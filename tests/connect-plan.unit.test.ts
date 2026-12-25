@@ -451,7 +451,7 @@ describe("a plan's legs: in order, each held to what was acknowledged, and a leg
     expect(String(r1["next_step"])).toMatch(/^The plan ended at leg 1 of 2/);
     expect(readPlan()!.legs.map((l) => l.status)).toEqual(["stopped", "pending"]);
     process.env["TREASURY_CONNECT_PORT"] = String(await freePort());
-    await expect(runLeg(commands[1]!)).rejects.toThrow(/the plan ended at leg 1 \(stopped\)/);
+    await expect(runLeg(commands[1]!)).rejects.toThrow(/the plan ended at leg 1 \(stopped\), so no later leg runs; check what it sent \(`connect plan --status`\) before you acknowledge a new plan/);
     expect(opened).toHaveLength(1);
   });
 
@@ -683,6 +683,19 @@ describe("connect plan --run: one page for every leg (#174)", () => {
     const p = readPlan()!;
     writeFileSync(planPath(), JSON.stringify({ ...p, legs: p.legs.map((l, i) => (i === 1 ? { ...l, args: { ...l.args!, amount_usdc: "9" } } : l)) }));
     await expect(plan({ run: true })).rejects.toThrow(/leg 2 is not what the operator acknowledged/);
+    expect(opened).toEqual([]);
+  });
+
+  it("once an earlier leg ran, a run refused before its page opens says so, and never to start the whole plan again", async () => {
+    await plan({ legs: EVM_LEGS });
+    await acked();
+    const p = readPlan()!;
+    const ran = (edit: (l: (typeof p.legs)[number], i: number) => object) => writeFileSync(planPath(), JSON.stringify({ ...p, legs: p.legs.map((l, i) => ({ ...l, ...(i === 0 ? { status: "completed" } : {}), ...edit(l, i) })) }));
+    ran((l, i) => (i === 1 ? { args: { ...l.args!, amount_usdc: "9" } } : {}));
+    await expect(plan({ run: true })).rejects.toThrow(/leg 2 is not what .*; an earlier leg already ran, so make a new plan only for what is left, with `connect plan --legs`/);
+    ran(() => ({}));
+    api.positionsRefused = true;
+    await expect(plan({ run: true })).rejects.toThrow(/nothing was sent by this run; an earlier leg already ran, so do not start the plan again: `connect plan --status` lists what each leg did\)$/);
     expect(opened).toEqual([]);
   });
 

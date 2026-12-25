@@ -84,6 +84,8 @@ export interface StandIn {
   submits: { requestId: string; stepId: string; body: unknown }[];
   landing: Record<string, Landing>;
   requests: Map<string, Request>;
+  /** The owner's positions read (the first owner call a run makes) is refused. */
+  positionsRefused?: boolean;
   /** Bends every request the API returns (a test's way to make one fail the check, or re-issue a step). */
   bend?: (r: Request, event: "start" | "submit" | "status") => Request;
   /** Refuses the next submit with this error. */
@@ -186,6 +188,7 @@ export function standInApi(o: { owner: Address; products?: Product[]; shares?: (
       s.log.push(`${name}${input?.path?.stepId ? `:${input.path.stepId}` : ""}`);
       if (name === "products") return ok({ products: listed });
       if (name === "product") return productLookup(listed, input.path.id);
+      if (name === "positions" && s.positionsRefused) return { ok: false, status: 503, error: { code: "upstream_unavailable", message: "try later", outcome: "refused" } };
       if (name === "positions") return ok({ positions: [] });
       if (name === "deposit" || name === "withdraw") return start(name, input.body);
       const r = s.requests.get(input?.path?.requestId);

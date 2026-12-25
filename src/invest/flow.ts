@@ -234,7 +234,7 @@ async function carry(first: Request, owner: Address, o: Parameters<typeof drive>
         const answer = await deps.wallet.ask(view, ask).catch((e: unknown) => {
           const why = e instanceof Error ? e.message : String(e);
           // A send that ended without a hash may still have gone out: the request is named, so it can be read before anything is retried.
-          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: read it with \`treasury invest request\` before trying again` : why);
+          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again` : why);
         });
         if (o.did && ask.kind === "sign_bytes") o.did.enrolled = true;
         answered.add(keyOf(step));

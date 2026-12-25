@@ -754,7 +754,7 @@ export function buildCommands(deps: EarnDeps = {}): Record<string, Command> {
             );
           }
           try {
-            return view(r.body, await products(m), owner);
+            return view(r.body, await vaultProducts(m, true), owner);
           } catch (e) {
             // The hash is recorded either way: say so, so the refusal of what comes next is never read as "send it again".
             throw new Error(`The API recorded transaction ${tx_hash} for step ${step_id}. ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, "")}. Do not send that transaction again`);

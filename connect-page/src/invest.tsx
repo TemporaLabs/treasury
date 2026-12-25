@@ -5,7 +5,7 @@
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { useLogin, usePrivy, useWallets } from "@privy-io/react-auth";
-import { ButtonIcon, CheckMark, errText, Page, post, reject, rejected, secret, Status, WalletMark, type Phase } from "./shared";
+import { ButtonIcon, CheckMark, errText, GONE, Page, post, reject, rejected, secret, Status, WalletMark, type Phase } from "./shared";
 
 type View = { title: string; description: string; facts: { label: string; value: string }[]; warning?: string; terms?: string[] };
 type Ask =
@@ -82,7 +82,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
         // sent is what the process holds now, checked, never a copy this tab polled earlier. The page may also have
         // sat open past the flow's time limit; leave a minute for the wallet's own prompt.
         const live = await readLive();
-        if (!live) throw new Error("this page has expired; run the command again");
+        if (!live) throw new Error(GONE);
         // Another tab may have handled this step already: only this tab is stale, so it stops without reporting a
         // rejection, which would end the whole flow.
         if (live.step?.index !== index) return setPhase({ text: "This step was already handled, perhaps in another tab. Close this tab and use the other one.", tone: "bad", done: true });

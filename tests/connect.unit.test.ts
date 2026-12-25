@@ -473,7 +473,7 @@ describe("the acknowledgement before any signing page opens", () => {
     it("a spent code cannot open a second page", async () => {
       const { ack } = await connect("connect_deposit", { amount_usdc: "1" });
       await connect("connect_deposit", { amount_usdc: "1", ack });
-      await expect(connect("connect_deposit", { amount_usdc: "1", ack })).rejects.toThrow(/no acknowledgement is pending/);
+      await expect(connect("connect_deposit", { amount_usdc: "1", ack })).rejects.toThrow(/no acknowledgement is pending; if an earlier run used this code, check the wallet's activity for what it sent first/);
       expect(opened).toHaveLength(1);
     });
 

@@ -532,7 +532,8 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
     <>Sent on {current.chainName}. Waiting for it to land before anything else is sent.</>
   ) : (
     <>
-      <b>{legs.length}</b> step{legs.length === 1 ? "" : "s"} on <b>{new Set(legs.map((l) => l.chainId)).size}</b> chain{new Set(legs.map((l) => l.chainId)).size === 1 ? "" : "s"}. Nothing has been sent.
+      <b>{legs.length}</b> step{legs.length === 1 ? "" : "s"} on <b>{new Set(legs.map((l) => l.chainId)).size}</b> chain{new Set(legs.map((l) => l.chainId)).size === 1 ? "" : "s"}.{" "}
+      {legs.some((l) => l.txs.length > 0 || l.status !== "pending") ? "What was already sent is listed below; the plan goes on from there." : "Nothing has been sent."}
     </>
   );
 
