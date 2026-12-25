@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
 import { PAGE_CSP } from "../src/connect/page.js";
 import { CHAIN_INFO } from "../src/client.js";
+import { rejected } from "../connect-page/src/declined.js";
 import { BNB_INFO } from "../src/invest/chain.js";
 
 /**
@@ -317,20 +318,54 @@ describe("a page whose command has ended, or a plan already under way", () => {
     expect(code).not.toMatch(/Run the command again from your agent/);
     const plan = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", "plan.tsx"), "utf8");
     expect([...plan.matchAll(/Nothing has been sent\./g)]).toHaveLength(1);
-    expect(plan).toMatch(/legs\.some\(\(l\) => l\.txs\.length > 0 \|\| l\.status !== "pending"\) \? "[^"]*" : "Nothing has been sent\."/);
+    expect(plan).toMatch(/legs\.some\(\(l\) => l\.txs\.length > 0\) \? "What was already sent[^"]*" : legs\.some\(\(l\) => l\.status !== "pending"\) \? "How each earlier step ended[^"]*" : "Nothing has been sent\."/);
   });
 });
 
 describe("the wallet is asked for a transaction once", () => {
   it.each([
-    ["main.tsx", "if (!(await takeAsk(next)))", 'method: "eth_sendTransaction"'],
-    ["main.tsx", "if (!(await takeAsk(0)))", "await signAndSendTransaction("],
-    ["invest.tsx", "if (!(await takeAsk(index)))", 'method: "eth_sendTransaction"'],
+    ["main.tsx", "if (!(await takeAsk(next))) return setAsked(true)", 'method: "eth_sendTransaction"'],
+    ["main.tsx", "if (!(await takeAsk(0))) return setAsked(true)", "await signAndSendTransaction("],
+    ["invest.tsx", "if (!(await takeAsk(index))) return setMine(-1)", 'method: "eth_sendTransaction"'],
   ])("%s takes the ask (%s) before the wallet's one send", (file, take, send) => {
     const src = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", file), "utf8");
     expect(src.split(take)).toHaveLength(2);
     expect(src.split(send)).toHaveLength(2);
     expect(src.indexOf(take)).toBeLessThan(src.indexOf(send));
+  });
+});
+
+describe("only a decline frees the ask", () => {
+  it("each view gives it back for a decline alone, or on Solana before the wallet was asked", () => {
+    const calls = [...code.matchAll(/[^\n;{}]*(?:\n\s*)?await giveBackAsk\([^)]*\)/g)].map((m) => m[0].replace(/\s+/g, " ").trim());
+    expect(calls.sort()).toEqual([
+      'if (rejected(e) && sending) await giveBackAsk(index)',
+      'if (stage === "send") await giveBackAsk(next)',
+      'if (took && (stage === "prepare" || rejected(e))) await giveBackAsk(0)',
+    ]);
+    expect(code).toMatch(/if \(rejected\(e\)\) \{\s*if \(stage === "send"\)\s*await giveBackAsk\(next\)/);
+  });
+
+  it.each<[unknown, boolean]>([
+    [{ code: 4001, message: "no" }, true],
+    [{ code: "ACTION_REJECTED" }, true],
+    [new Error("User rejected the request."), true],
+    [new Error("MetaMask Tx Signature: User denied transaction signature."), true],
+    [new Error("The user canceled the request"), true],
+    [new Error("The node rejected the request: already known"), false],
+    [new Error("request rejected by the RPC"), false],
+    [new Error("superuser rejected"), false],
+    [new Error("Internal error"), false],
+  ])("%o reads as a decline: %s", (e, no) => expect(rejected(e)).toBe(no));
+
+  it("a failure to note the ask is never told as the wallet's own", () => {
+    expect(main).toMatch(/stage = "take";\s*if \(!\(await takeAsk\(next\)\)\)/);
+    expect(main).toMatch(/if \(stage === "take"\) return setPhase\(\{ text: `Not sent: /);
+  });
+
+  it("a cancel with a request perhaps open in the wallet never says that nothing more will be sent", () => {
+    expect(code).not.toMatch(/text: "Cancelled\. Nothing more/);
+    expect(code.match(/cancelledText\("Nothing more/g)).toHaveLength(3);
   });
 });
 

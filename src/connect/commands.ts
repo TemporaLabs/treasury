@@ -228,7 +228,7 @@ async function serveConfirm(core: LegCore, account: string, total: () => number,
     assets: assets(),
     ports: connectPorts(),
     info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
-    sends: { step: () => (done.length < total() ? done.length : undefined), account, where: CHAIN_INFO[core.chainId as SupportedChainId].name },
+    sends: { step: () => (done.length < total() ? done.length : undefined), recorded: (step) => done.length > step, account, where: CHAIN_INFO[core.chainId as SupportedChainId].name },
     accept: async (body) => {
       const r = await core.accept(body["index"], body["hash"]);
       if (!r.ok) return r;

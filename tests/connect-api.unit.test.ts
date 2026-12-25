@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { encodeFunctionData, getAddress, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../src/abi/erc4626.js";
 import { buildConnectCommands, type ConnectDeps } from "../src/connect/commands.js";
-import { writeSession } from "../src/connect/session.js";
+import { readAsked, writeSession } from "../src/connect/session.js";
 import { writeOwnerToken } from "../src/connect/owner-tokens.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { defaultVault, listVaults } from "../src/registry.js";
@@ -313,6 +313,20 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     const out = await run;
     expect(String(out["reason"])).toMatch(/^not confirmed sent: .*; request req_1: read it with `treasury earn request --request_id req_1` before trying again$/);
     expect(api.log).toContain("cancel"); // no hash reached the API, so the request is withdrawn
+  });
+
+  it("each step's ask is kept for the connected account until its hash is on record, and an unclear end keeps it", async () => {
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    expect(await p.post({ ask: 0, tab: "a" })).toEqual({ ok: true });
+    expect(readAsked(ACCOUNT)).toMatchObject({ where: "Base" });
+    expect(await p.post({ ask: 0, tab: "b" })).toMatchObject({ ok: false, asked: true });
+    expect(await p.post({ index: 0, hash: H(1) })).toMatchObject({ ok: true });
+    expect(readAsked(ACCOUNT)).toBeUndefined();
+    expect(await p.post({ ask: 1, tab: "a" })).toEqual({ ok: true });
+    await p.post({ rejected: true, reason: "refused", hash: "0x1234", index: 1, tab: "a" });
+    expect(String((await run)["reason"])).toContain("may have been sent");
+    expect(readAsked(ACCOUNT)).toMatchObject({ where: "Base" });
   });
 
   it("a step that lands reverted is reported as such, and the leg stops", async () => {

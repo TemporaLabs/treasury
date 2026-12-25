@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { getAddress, type Hex } from "viem";
 import { buildConnectCommands, type ConnectDeps } from "../src/connect/commands.js";
-import { clearSession, pendingAckPath, planPath, readPlan, writeSession, writeSolanaSession } from "../src/connect/session.js";
+import { clearSession, pendingAckPath, planPath, readAsked, readPlan, writeSession, writeSolanaSession } from "../src/connect/session.js";
 import { PLAN_MAX_LEGS, PLAN_TTL_MS, operatorWarning } from "../src/connect/ack.js";
 import { DISCLOSURES } from "../src/disclosures.js";
 import { defaultVault, listSolanaVaults, listVaults } from "../src/registry.js";
@@ -1170,6 +1170,21 @@ describe("connect plan --run with Solana legs: the same page, each Solana leg he
     await send(u, s, { rejected: true, reason: "the wallet returned an error without a transaction hash; it may or may not have been sent: Internal error" });
     expect((await run)["status"]).toBe("not_reported");
     expect(readPlan()!.legs[0]!.status).toBe("not_reported");
+  });
+
+  it("a single Solana deposit's ask is kept for the Solana account until its signature is on record", async () => {
+    const args = { vault: sol.symbol, amount_usdc: "2.5", receiver: SOL_ACCOUNT };
+    const first = await cmd("connect_deposit", args, d());
+    const run = cmd("connect_deposit", { ...args, ack: first["ack"] }, d());
+    const { u, s } = await pageOf();
+    await send(u, s, { ask: 0, tab: "a" });
+    expect(readAsked(SOL_ACCOUNT)).toMatchObject({ where: "Solana" });
+    expect(await send(u, s, { ask: 0, tab: "b" }), "a reload or a second tab").toMatchObject({ ok: false, asked: true });
+    await send(u, s, { build: true });
+    expect(readAsked(SOL_ACCOUNT), "building the transaction answers nothing").toMatchObject({ where: "Solana" });
+    await send(u, s, { rejected: true, reason: "the page lost its connection", hash: SIG, index: 0, tab: "a" });
+    await run;
+    expect(readAsked(SOL_ACCOUNT)).toBeUndefined();
   });
 
   it("a signature the page could not hand over is kept on the Solana leg as unverified", async () => {

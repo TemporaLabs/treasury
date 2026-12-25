@@ -5,7 +5,7 @@
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { useLogin, usePrivy, useWallets } from "@privy-io/react-auth";
-import { AlreadyAsked, ButtonIcon, CheckMark, type Earlier, EarlierAsk, errText, giveBackAsk, GONE, Page, post, reject, rejected, sayNotSent, secret, Status, takeAsk, WalletMark, type Phase } from "./shared";
+import { AlreadyAsked, askAnswered, cancelledText, DEALT_WITH, sayDealtWith, ButtonIcon, CheckMark, type Earlier, EarlierAsk, errText, giveBackAsk, GONE, Page, post, reject, rejected, sayNotSent, secret, Status, takeAsk, WalletMark, type Phase } from "./shared";
 
 type View = { title: string; description: string; facts: { label: string; value: string }[]; warning?: string; terms?: string[] };
 type Ask =
@@ -109,6 +109,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
       }
       const r = await post("/result", { index, value });
       if (!r.ok) throw new Error(r.reason ?? "refused");
+      askAnswered();
       setHandled(index);
       setPhase({ text: ask.kind === "send" ? "Sent. Waiting for the next step." : "Signed. Waiting for the next step.", busy: true });
     } catch (e) {
@@ -131,7 +132,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
   }, [wallet, step, info.chainId, info.chainName]);
 
   const cancel = async () => {
-    setPhase({ text: "Cancelled. Nothing more will be signed or sent.", tone: "bad", done: true });
+    setPhase({ text: cancelledText("Nothing more will be signed or sent."), tone: "bad", done: true });
     await reject("cancelled by the owner on the invest page");
   };
   const asked = info.asked === true && step !== undefined && step.index !== mine;
@@ -140,6 +141,10 @@ export function Invest({ info: first }: { info: InvestInfo }) {
     const r = await sayNotSent(e).catch(() => undefined);
     if (r?.ok) return setInfo((v) => ({ ...v, earlier: undefined }));
     setPhase({ text: "This page could not go on. Reload it.", tone: "bad" });
+  };
+  const dealtWith = async (e: Earlier) => {
+    const r = await sayDealtWith(e).catch(() => undefined);
+    setPhase(r?.ok ? { text: DEALT_WITH, done: true } : { text: "This page could not go on. Reload it.", tone: "bad" });
   };
   const endAsked = async () => {
     setPhase({ text: "Ended. Check your wallet's activity and tell your agent what it shows. Do not start another deposit, withdrawal or plan until you have.", tone: "bad", done: true });
@@ -185,7 +190,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
         (asked ? (
           <AlreadyAsked onEnd={() => void endAsked()} />
         ) : earlier ? (
-          <EarlierAsk earlier={earlier} onNotSent={() => void notSent(earlier)} onEnd={() => void endAsked()} />
+          <EarlierAsk earlier={earlier} onNotSent={() => void notSent(earlier)} onDealtWith={() => void dealtWith(earlier)} onEnd={() => void endAsked()} />
         ) : !ready ? (
           <p className="oat-status">Loading.</p>
         ) : !authenticated || !wallet ? (

@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createServer } from "node:net";
 import { getAddress } from "viem";
 import { buildConnectCommands, outcome, runConnect, signInMessage, type ConnectDeps } from "../src/connect/commands.js";
-import { askedPath, claimPageLock, pageLockPath, pendingAckPath, readSession, replaceStale, writeSession } from "../src/connect/session.js";
-import { MAY_HAVE_BEEN_SENT, serveOnce, type Flow } from "../src/connect/http.js";
+import { askedPath, claimPageLock, pageLockPath, pendingAckPath, readAsked, readSession, replaceStale, writeAsked, writeSession } from "../src/connect/session.js";
+import { EARLIER_DEALT_WITH, MAY_HAVE_BEEN_SENT, serveOnce, type Flow } from "../src/connect/http.js";
 import { DEFAULT_CONNECT_PORTS, connectPorts } from "../src/connect/config.js";
 import { readOwnerToken, writeOwnerToken, type TokenKey } from "../src/connect/owner-tokens.js";
 import { PAGE_CSP, shell } from "../src/connect/page.js";
@@ -194,7 +194,12 @@ describe("the confirm page server: one result at a time, a bounded cancel, and t
   describe("the wallet is asked for a step once", () => {
     const flow = (o: object = {}) => {
       let next = 0;
-      return confirmFlow({ sends: { step: () => next, account: "0xA", where: "Base" }, accept: async () => ({ ok: true, final: false, reply: { next: ++next } }), ...o });
+      return confirmFlow({
+        sends: { step: () => next, recorded: (s) => next > s, account: "0xA", where: "Base" },
+        accept: async () => ({ ok: true, final: false, reply: { next: ++next } }),
+        onReject: (b) => void (b["hash"] === H1 && next++),
+        ...o,
+      });
     };
     const ask = async (p: ReturnType<typeof page>, body: object) => (await p.post("/result", body)).json() as Promise<{ ok: boolean; asked?: boolean; reason?: string }>;
     const infoOf = async (url: string) => (await (await fetch(url.replace("/confirm?", "/info?"))).json()) as { asked?: boolean };
@@ -236,16 +241,25 @@ describe("the confirm page server: one result at a time, a bounded cancel, and t
       await h.done;
     });
 
-    it.each<[string, string | undefined, boolean]>([
-      ["another tab", "b", true],
-      ["a page that names no tab", undefined, true],
-      ["the tab that asked, which says itself how it ended", "a", false],
-    ])("ended by %s", async (_n, tab, may) => {
+    it.each<[string, string | undefined]>([
+      ["another tab", "b"],
+      ["a page that names no tab", undefined],
+      ["the tab that asked, with no decline given back", "a"],
+    ])("ended by %s, it says that the transaction may have been sent", async (_n, tab) => {
       const h = await serveOnce(flow());
       const p = page(h.url);
       await ask(p, { ask: 0, tab: "a" });
       await p.post("/result", { rejected: true, reason: "ended", ...(tab ? { tab } : {}) });
-      expect(await h.done).toEqual({ ok: false, reason: may ? `ended; ${MAY_HAVE_BEEN_SENT}` : "ended" });
+      expect(await h.done).toEqual({ ok: false, reason: `ended; ${MAY_HAVE_BEEN_SENT}` });
+    });
+
+    it("ended after a decline was given back, it does not", async () => {
+      const h = await serveOnce(flow());
+      const p = page(h.url);
+      await ask(p, { ask: 0, tab: "a" });
+      await ask(p, { unask: 0, tab: "a" });
+      await p.post("/result", { rejected: true, reason: "ended", tab: "a" });
+      expect(await h.done).toEqual({ ok: false, reason: "ended" });
     });
 
     describe("across a restart of the command", () => {
@@ -278,7 +292,7 @@ describe("the confirm page server: one result at a time, a bounded cancel, and t
 
       it("another account's page is not held up by it", async () => {
         await stopped();
-        const h = await serve(flow({ sends: { step: () => 0, account: "0xB", where: "Base" } }));
+        const h = await serve(flow({ sends: { step: () => 0, recorded: () => false, account: "0xB", where: "Base" } }));
         expect((await info(h.url)).earlier).toBeUndefined();
         expect(await ask(page(h.url), { ask: 0, tab: "b" })).toEqual({ ok: true });
         h.close();
@@ -302,16 +316,83 @@ describe("the confirm page server: one result at a time, a bounded cancel, and t
         await again.done;
       });
 
-      it("a wallet error that may have sent it does not settle it", async () => {
+      it.each<[string, object]>([
+        ["a wallet error that may have sent it", {}],
+        ["a hash that is not one", { index: 0, hash: "0x1234" }],
+      ])("%s does not settle it, and the reason says it may have been sent", async (_n, more) => {
         const h = await serve(flow());
         const p = page(h.url);
         await ask(p, { ask: 0, tab: "a" });
-        await p.post("/result", { rejected: true, reason: "not confirmed sent: boom", tab: "a" });
-        await h.done;
+        await p.post("/result", { rejected: true, reason: "not confirmed sent: boom", tab: "a", ...more });
+        expect(await h.done).toEqual({ ok: false, reason: `not confirmed sent: boom; ${MAY_HAVE_BEEN_SENT}` });
         const again = await serve(flow());
         expect((await info(again.url)).earlier).toMatchObject({ where: "Base" });
         again.close();
         await again.done;
+      });
+
+      it("one that was sent and dealt with clears the record and ends the run, having asked for nothing", async () => {
+        await stopped();
+        const h = await serve(flow());
+        const p = page(h.url);
+        const { earlier } = await info(h.url);
+        expect(await ask(p, { dealtWith: "another one" })).toMatchObject({ ok: false });
+        expect(await ask(p, { dealtWith: earlier!.at })).toEqual({ ok: true });
+        expect(await h.done).toEqual({ ok: false, reason: EARLIER_DEALT_WITH });
+        expect(readAsked("0xA")).toBeUndefined();
+      });
+
+      it.each<[string, object, boolean]>([
+        ["a cancel in another tab", { cancelGraceMs: 50 }, true],
+        ["the time limit", { ttlMs: 300 }, false],
+      ])("a hash on record settles it, though %s ends the flow while it is being checked", async (_n, over, cancel) => {
+        let next = 0;
+        const h = await serve(flow({ sends: { step: () => next, recorded: (s: number) => next > s, account: "0xA", where: "Base" }, accept: () => (next++, hangs()), ...over }));
+        const p = page(h.url);
+        await ask(p, { ask: 0, tab: "a" });
+        void p.post("/result", { index: 0, hash: H1 }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 50));
+        if (cancel) await p.post("/result", { rejected: true, reason: "ended", tab: "b" });
+        await h.done;
+        expect(readAsked("0xA")).toBeUndefined();
+      });
+
+      it("a record that is empty or cut short is refused by name, and says what to do", async () => {
+        for (const text of ["", '{"0xA":', "[]"]) {
+          writeFileSync(askedPath(), text);
+          expect(() => readAsked("0xA")).toThrow(new RegExp(`connect-asked\\.json .*cannot be read.*Check the wallet's activity.*then delete that file`));
+        }
+      });
+
+      it("is written whole and renamed into place, readable by its owner only, with nothing left beside it", () => {
+        writeAsked("0xA", { at: "t", where: "Base" });
+        const before = statSync(askedPath()).ino;
+        writeAsked("0xB", { at: "t", where: "Base" });
+        expect(statSync(askedPath()).ino).not.toBe(before);
+        expect(statSync(askedPath()).mode & 0o777).toBe(0o600);
+        expect(readdirSync(dirname(askedPath())).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+        expect(readAsked("0xA")).toEqual({ at: "t", where: "Base" });
+      });
+
+      it("one another command left after this page opened is found when the wallet is about to be asked", async () => {
+        const h = await serve(flow());
+        const p = page(h.url);
+        writeAsked("0xA", { at: "later", where: "Base" });
+        expect(await ask(p, { ask: 0, tab: "a" })).toMatchObject({ ok: false, reason: expect.stringMatching(/earlier transaction/) });
+        expect((await info(h.url)).earlier).toEqual({ at: "later", where: "Base" });
+        h.close();
+        await h.done;
+      });
+
+      it("an ask whose note cannot be written is refused, so the wallet is never asked", async () => {
+        const h = await serve(flow());
+        // The temporary file's place is taken by a folder, so the write fails while the read still works.
+        mkdirSync(`${askedPath()}.${process.pid}.tmp/x`, { recursive: true });
+        const r = await ask(page(h.url), { ask: 0, tab: "a" });
+        expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/could not be saved, so your wallet was not asked/) });
+        expect(await info(h.url)).not.toHaveProperty("asked");
+        h.close();
+        await h.done;
       });
 
       it("an ask that cannot be kept is refused, so the wallet is never asked; a record that cannot be read opens no page", async () => {
@@ -320,6 +401,7 @@ describe("the confirm page server: one result at a time, a bounded cancel, and t
         const r = await ask(page(h.url), { ask: 0, tab: "a" });
         expect(r.ok).toBe(false);
         expect(r.asked).toBeUndefined();
+        expect(r.reason).toMatch(/your wallet was not asked: .*connect-asked\.json .*cannot be read/);
         expect(await info(h.url)).not.toHaveProperty("asked");
         h.close();
         await h.done;
@@ -331,7 +413,8 @@ describe("the confirm page server: one result at a time, a bounded cancel, and t
       const h = await serveOnce(flow({ ttlMs: 300, timeoutReason: () => "nothing happened in the browser" }));
       await ask(page(h.url), { ask: 0, tab: "a" });
       const r = await h.done;
-      expect(r.ok === false && r.reason).toMatch(/limit ran out; the wallet was asked for this transaction and no answer came back, so it may have been sent/);
+      expect(r.ok === false && r.reason).toMatch(/limit ran out; the wallet was asked for this transaction and gave no answer this command can use, so it may have been sent/);
+      expect(readAsked("0xA"), "kept for the next command").toMatchObject({ where: "Base" });
     });
   });
 

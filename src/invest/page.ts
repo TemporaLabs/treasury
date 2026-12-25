@@ -9,7 +9,7 @@
  * connected owner, and a transaction hash must be a hash. Nothing here signs.
  */
 import { getAddress, verifyMessage, verifyTypedData, type Address, type Hex, type TypedDataDefinition } from "viem";
-import { serveOnce, type Handle } from "../connect/http.js";
+import { MAY_HAVE_BEEN_SENT, serveOnce, type Handle } from "../connect/http.js";
 import { connectPorts, privyAppId } from "../connect/config.js";
 import { PAGE_CSP, readPageBundle, shell } from "../connect/page.js";
 
@@ -73,6 +73,8 @@ export async function openInvestPage(ownerInput: string, title: string, deps: In
   const verify = deps.verify ?? { message: verifyMessage, typedData: verifyTypedData };
   let index = 0;
   let current: { index: number; view: StepView; ask: WalletAsk; resolve: (v: Answer) => void; reject: (e: Error) => void } | undefined;
+  /** The last send step whose hash is on record. */
+  let recorded = -1;
   let ending: { ok: boolean; text: string } | undefined;
   /** Why the page is over, once it is: a step asked after that has no one to answer it. */
   let closed: string | undefined;
@@ -95,18 +97,22 @@ export async function openInvestPage(ownerInput: string, title: string, deps: In
       ...(current ? { step: { index: current.index, view: current.view, ask: current.ask } } : {}),
       ...(ending ? { ending } : {}),
     }),
-    sends: { step: () => (current?.ask.kind === "send" ? current.index : undefined), account: owner, where: INVEST_CHAIN.name },
+    sends: { step: () => (current?.ask.kind === "send" ? current.index : undefined), recorded: (step) => step === recorded, account: owner, where: INVEST_CHAIN.name },
     onReject: (body) => {
       if (!current) return;
-      const why = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+      const why = typeof body["reason"] === "string" ? body["reason"] : "declined in the browser";
       const step = current;
       current = undefined;
       // A report about another step than the waiting one (a stale tab) cannot be taken as about this one: the waiting step is refused, never answered by it.
       if (body["index"] !== undefined && body["index"] !== step.index) return step.reject(new Error(`the page ended over another step: ${why}`));
       // The wallet sent it, then the page could not record it: the transfer may have gone out. Keep the hash.
       const hash = body["hash"];
-      if (step.ask.kind === "send" && typeof hash === "string" && HASH.test(hash)) return step.resolve({ kind: "sent_unrecorded", hash: hash as Hex, reason: why });
-      step.reject(new Error(why));
+      if (step.ask.kind === "send" && typeof hash === "string" && HASH.test(hash)) {
+        recorded = step.index;
+        return step.resolve({ kind: "sent_unrecorded", hash: hash as Hex, reason: why });
+      }
+      // A hash that is not one: the wallet answered something, so the transfer may have gone out.
+      step.reject(new Error(step.ask.kind === "send" && hash !== undefined ? `${why}; ${MAY_HAVE_BEEN_SENT}` : why));
     },
     accept: async (body) => {
       if (!current || body["index"] !== current.index) return { ok: false, reason: "that step is not the one waiting" };
@@ -115,6 +121,7 @@ export async function openInvestPage(ownerInput: string, title: string, deps: In
       if (typeof value !== "string") return { ok: false, reason: "no signature or hash" };
       if (ask.kind === "send") {
         if (!HASH.test(value)) return { ok: false, reason: "not a transaction hash" };
+        recorded = current.index;
       } else {
         if (!SIG.test(value)) return { ok: false, reason: "malformed signature" };
         const sig = value as Hex;

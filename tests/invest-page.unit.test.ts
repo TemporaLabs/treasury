@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { readAsked } from "../src/connect/session.js";
 import { openInvestPage, type StepView } from "../src/invest/page.js";
 
 const owner = privateKeyToAccount(generatePrivateKey());
@@ -102,6 +103,39 @@ describe("the invest page", () => {
     expect(await s).toEqual({ kind: "answered", value: hash });
     p.page.finish({ ok: true, text: "done" });
     await p.page.done;
+  });
+
+  describe("a send's ask is kept for the owner", () => {
+    const SEND = { kind: "send", to: "0x55d398326f99059fF775485246999027B3197955", data: "0xa9059cbb", value: "0" } as const;
+    const hash = `0x${"2".repeat(64)}`;
+    const asked = async () => {
+      const p = await open();
+      const answer = p.page.ask(VIEW, SEND).catch((e: Error) => e);
+      expect((await p.result({ ask: 0, tab: "a" })).status).toBe(200);
+      expect(readAsked(owner.address)).toMatchObject({ where: "BNB Chain" });
+      expect((await p.result({ ask: 0, tab: "b" })).status).toBe(409);
+      return { p, answer };
+    };
+
+    it.each<[string, object]>([
+      ["its hash", { index: 0, value: hash }],
+      ["a hash the page could not hand over", { rejected: true, reason: "lost", index: 0, hash, tab: "a" }],
+    ])("until %s is on record", async (_n, body) => {
+      const { p, answer } = await asked();
+      await p.result(body);
+      expect(await answer).toMatchObject({ kind: expect.stringMatching(/^(answered|sent_unrecorded)$/) });
+      expect(readAsked(owner.address)).toBeUndefined();
+    });
+
+    it.each<[string, object]>([
+      ["no hash", {}],
+      ["a hash that is not one", { index: 0, hash: "0x1234" }],
+    ])("past an end with %s, which says it may have been sent", async (_n, more) => {
+      const { p, answer } = await asked();
+      await p.result({ rejected: true, reason: `${"x".repeat(290)}`, tab: "a", ...more });
+      expect(String(await answer)).toMatch(/may have been sent.*do not start another deposit, withdrawal or plan/);
+      expect(readAsked(owner.address)).toMatchObject({ where: "BNB Chain" });
+    });
   });
 
   it("a decline in the browser fails the waiting step and ends the page", async () => {

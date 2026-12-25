@@ -393,7 +393,7 @@ export async function runConfirmSolana(intent: SolanaIntent, session: Session, d
     assets: deps.assets,
     ports: deps.ports,
     info: () => ({ mode: "confirm", appId: deps.appId, ...core.info() }),
-    sends: { step: () => (done.length === 0 ? 0 : undefined), account: session.account, where: "Solana" },
+    sends: { step: () => (done.length === 0 ? 0 : undefined), recorded: () => done.length > 0, account: session.account, where: "Solana" },
     accept: async (body) => {
       // The page asks for the transaction at the moment the operator confirms.
       if (body["build"] === true) {

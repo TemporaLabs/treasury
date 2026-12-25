@@ -46,9 +46,21 @@ export function readSession(): Session | undefined {
 
 function writeOwnerOnly(path: string, value: unknown): void {
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  // `mode` applies only when the file is created; an existing file keeps its own.
-  chmodSync(path, 0o600);
+  // Written whole beside it, then renamed over it: a write cut short never leaves a file that cannot be read.
+  const whole = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(whole, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flush: true });
+    // `mode` applies only when the file is created; one left over from before keeps its own.
+    chmodSync(whole, 0o600);
+    renameSync(whole, path);
+  } catch (e) {
+    try {
+      rmSync(whole, { force: true });
+    } catch {
+      // The write's own error is the one to report.
+    }
+    throw e;
+  }
 }
 
 export function writeSession(s: Session): void {
@@ -130,6 +142,10 @@ export interface Asked {
   /** Which chain, as the owner reads it. */
   where: string;
 }
+const unreadable = (e: unknown) =>
+  new Error(
+    `${askedPath()} notes a transaction a wallet was asked for and did not answer, and it cannot be read (${e instanceof Error ? e.message : String(e)}). Check the wallet's activity for anything sent, reject any request still open there, then delete that file and run the command again`,
+  );
 /** Every unanswered ask, by wallet. A file that cannot be read is an error, never "nothing was asked". */
 function allAsked(): Record<string, Asked> {
   let text: string;
@@ -137,10 +153,15 @@ function allAsked(): Record<string, Asked> {
     text = readFileSync(askedPath(), "utf8");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw e;
+    throw unreadable(e);
   }
-  const v: unknown = JSON.parse(text);
-  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error(`${askedPath()} is not readable`);
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    throw unreadable(e);
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw unreadable(new Error("not a JSON object"));
   return v as Record<string, Asked>;
 }
 export const readAsked = (account: string): Asked | undefined => allAsked()[account];
