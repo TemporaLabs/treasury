@@ -19,7 +19,7 @@ decimals, terms version, warnings and links. `vaultProduct` asks the API for the
 ticker, its contract address, or its CAIP-10 id, as given) or, with none, the chain's default address in
 `EARN.defaultVaultAddressByChain` (`src/config/earn.ts`), named only when the API knows it. A value the API knows as
 no vault is refused. The row's own product id is never shown. The Solana row
-comes from the registry, as before.
+comes from the registry.
 
 ## 2. The terms and the quote
 
@@ -60,13 +60,14 @@ sha256. `acknowledgementText` (`src/connect/ack.ts`) turns that into a fixed tex
 
 The agent posts the text, the operator says yes, and the agent runs the same command with `--ack <code>`. The leg is
 described again from the API's listing now; `checkAckDigest` refuses a missing, expired or different digest (a vault,
-an amount or terms that changed since), and the pending acknowledgement is deleted, so it opens one page only.
+an amount or terms that changed since), and the pending acknowledgement is deleted, so it opens one confirm page only.
 
-`runVault` starts the request: `startVaultCore` calls the API's `deposits.prepare` with the amount and the terms version and
-sha256, then holds the whole request to the intent with `checkSteps` from `@temporalabs/client`. A request that
-fails the check is cancelled and nothing opens. The API's `next` then decides when the first step may be sent: while
-it says `wait`, the request is read and checked again; a stop, or no offer in time, cancels it. Once the first step
-is offered, `serveOnce` (`src/connect/http.ts`) serves the confirm page on a loopback port. The page
+`runVault` signs in to the API first, on a page of its own, only when the API needs it; a kept token is used only if it
+outlasts the confirm page (`ownerApi` in `src/connect/commands.ts`). Then it starts the request: `startVaultCore` calls
+the API's `deposits.prepare` with the amount and the terms version and sha256, and holds the whole request to the intent
+with `checkSteps` from `@temporalabs/client`. A request that fails the check is cancelled and no confirm page opens. The
+API's `next` then decides when the first step may be sent: while it says `wait`, the request is read and checked again;
+a stop, or no offer in time, cancels it. Once the first step is offered, `serveOnce` (`src/connect/http.ts`) serves the confirm page on a loopback port. The page
 (`connect-page/src/main.tsx`) shows step 1, the `approve`, as described from its own calldata, with the decoded
 call; step 2, the deposit, is `waiting` and has nothing to send yet.
 
@@ -82,8 +83,8 @@ flow. A step the API puts up again after it was sent is refused, never sent twic
 over is still submitted by that hash.
 
 `outcome` turns the API's reading of each step into the command's result: `completed` when every step landed as
-confirmed, `stopped` with a reason otherwise, `not_reported` when nothing came back. The result names the request, so
-`earn request` can read it again.
+confirmed, `stopped` with a reason otherwise, `not_reported` when nothing came back. `vaultOutcome` adds the request's
+id, so `earn request` can read it again. A request nothing was sent for is cancelled when the page closes (`settle`).
 
 ## The same deposit without `connect`
 
@@ -93,9 +94,29 @@ steps in an envelope (`requires_signature: true`, `status: "unsigned"`, the chai
 destination and calldata; when there is none, `next_step` says why. Whatever holds the key sends that step; `earn
 submit` hands its hash to the API; `earn request` reads the request until step 2 is offered, and returns it checked.
 
+## A withdrawal
+
+`connect withdraw` and `earn prepare_withdraw` take the same path, with three differences:
+
+- **One step, and no terms.** The request comes from `withdrawals.prepare` and holds one `withdraw` or `redeem`, with no
+  approval before it. `checkSteps` holds it to the vault, the amount asked, and the connected account as both the owner
+  of the shares and the account paid (`withdrawIntent` in `src/earn/request.ts`).
+- **The vault does not have to be listed.** When the API answers that it knows no such vault (a 404, and no other
+  failure), `vaultProduct` takes it from this package's own registry row (`registryVault` in `src/earn/api.ts`), named
+  by its ticker, its contract address or its CAIP-10 id. The step is checked against that row's contract, chain, asset
+  and decimals in the same way. The answer says that the vault is not listed and what that means (`unlistedNote`). A
+  vault with no row is refused, and a deposit into an unlisted vault always is.
+- **Reading it again finds the same row.** `earn request` matches such a request to the row its one step calls
+  (`registryVaultOf`), unless the API lists a vault at that contract. A withdrawal leg of a `connect plan` finds its
+  vault by address, with the same fallback (`listedVault`).
+
+For an unlisted vault, `earn quote --direction withdraw` shows the position and what can leave now; `earn balance` reads
+listed vaults only.
+
 ## On Solana
 
 The same commands with `--chain solana` take the branch to `src/earn/solana.ts`, which reads the chain and the
-registry's row as before. There is one transaction instead of a list of steps, it is simulated before it is returned,
-and the confirm page builds it only when the operator presses Confirm, because it expires. See
+registry's row. There is one transaction instead of a list of steps, and it is simulated before it is returned.
+`connect` builds, checks and simulates one before the confirm page opens, and builds it again when the operator presses
+Confirm, because it expires (`src/connect/solana.ts`). See
 [`../guides/solana/01-kamino-vault-path.md`](../guides/solana/01-kamino-vault-path.md).
