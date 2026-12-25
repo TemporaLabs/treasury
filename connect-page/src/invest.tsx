@@ -142,7 +142,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
     setPhase({ text: "This page could not go on. Reload it.", tone: "bad" });
   };
   const endAsked = async () => {
-    setPhase({ text: "Ended. Check your wallet's activity before anything is sent again, and tell your agent what it shows.", tone: "bad", done: true });
+    setPhase({ text: "Ended. Check your wallet's activity and tell your agent what it shows. Do not start another deposit, withdrawal or plan until you have.", tone: "bad", done: true });
     await reject("ended by the owner on the invest page");
   };
 

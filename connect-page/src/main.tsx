@@ -414,7 +414,7 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
     await reject("cancelled by the operator on the confirm page");
   };
   const endAsked = async () => {
-    setPhase({ text: "Ended. Check your wallet's activity before anything is sent again, and tell your agent what it shows.", tone: "bad", done: true });
+    setPhase({ text: "Ended. Check your wallet's activity and tell your agent what it shows. Do not start another deposit, withdrawal or plan until you have.", tone: "bad", done: true });
     await reject("ended by the operator on the confirm page");
   };
 
@@ -751,7 +751,7 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
     await reject("cancelled by the operator on the confirm page");
   };
   const endAsked = async () => {
-    setPhase({ text: "Ended. Check your wallet's activity before anything is sent again, and tell your agent what it shows.", tone: "bad", done: true });
+    setPhase({ text: "Ended. Check your wallet's activity and tell your agent what it shows. Do not start another deposit, withdrawal or plan until you have.", tone: "bad", done: true });
     await reject("ended by the operator on the confirm page");
   };
 

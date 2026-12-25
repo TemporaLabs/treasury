@@ -74,7 +74,7 @@ export interface Handle<T> {
 }
 
 /** Said wherever a flow ends with the wallet asked for a transaction and no answer from it. */
-export const MAY_HAVE_BEEN_SENT = "the wallet was asked for this transaction and no answer came back, so it may have been sent: check the wallet's activity before anything is sent again";
+export const MAY_HAVE_BEEN_SENT = "the wallet was asked for this transaction and no answer came back, so it may have been sent: check the wallet's activity first, and do not start another deposit, withdrawal or plan until you have";
 
 const same = (a: string, b: string) => {
   const x = Buffer.from(a);

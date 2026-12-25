@@ -265,7 +265,7 @@ export function outcome(chainId: number, account: string, r: { result: Settled<L
           ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call — say so."
           : status === "stopped"
             ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator."
-            : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance` before any retry. Tell the operator why (reason).",
+            : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason).",
     },
     null,
     2,

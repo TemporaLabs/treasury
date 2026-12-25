@@ -51,7 +51,7 @@ export function AlreadyAsked({ onEnd }: { onEnd: () => void }) {
     <>
       <p className="oat-status" data-tone="bad">
         Your wallet was already asked for this transaction, in another tab or before this page was reloaded, so it may already have been sent. This page will not ask for it again. Check
-        your wallet's activity, and reject any request still open there. If another tab is still working on it, use that tab. Otherwise end it here, and tell your agent what your wallet shows.
+        your wallet's activity, and reject any request still open there. If another tab is still working on it, use that tab. Otherwise end it here, and tell your agent what your wallet shows before you start another deposit, withdrawal or plan.
       </p>
       <button className="oat-btn" onClick={onEnd}>
         End it here

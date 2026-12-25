@@ -53268,7 +53268,7 @@ import { randomBytes as randomBytes3, timingSafeEqual } from "crypto";
 var MAX_BODY_BYTES = 16 * 1024;
 var LOCK_MARGIN_MS = 6e4;
 var CANCEL_GRACE_MS = 3e4;
-var MAY_HAVE_BEEN_SENT = "the wallet was asked for this transaction and no answer came back, so it may have been sent: check the wallet's activity before anything is sent again";
+var MAY_HAVE_BEEN_SENT = "the wallet was asked for this transaction and no answer came back, so it may have been sent: check the wallet's activity first, and do not start another deposit, withdrawal or plan until you have";
 var same2 = (a, b) => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
@@ -53744,7 +53744,7 @@ async function carry2(first, owner, o2, deps, acted) {
         if (o2.did && ask.kind === "send") o2.did.transferAsked = true;
         const answer = await deps.wallet.ask(view2, ask).catch((e4) => {
           const why = e4 instanceof Error ? e4.message : String(e4);
-          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again` : why);
+          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again, or starting any other deposit, withdrawal or plan` : why);
         });
         if (o2.did && ask.kind === "sign_bytes") o2.did.enrolled = true;
         answered.add(keyOf2(step));
@@ -68600,7 +68600,7 @@ function outcome(chainId, account, r) {
       ...reason2 ? { reason: reason2 } : {},
       calls_total: r.total,
       txs,
-      next_step: status === "completed" ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance` before any retry. Tell the operator why (reason)."
+      next_step: status === "completed" ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason)."
     },
     null,
     2
