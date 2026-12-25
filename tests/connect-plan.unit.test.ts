@@ -557,6 +557,22 @@ describe("connect plan --run: one page for every leg (#174)", () => {
     expect(opened).toHaveLength(1);
   });
 
+  it("once the plan is over, its page can still read how each leg ended, and nothing can be started", async () => {
+    await acked();
+    const run = plan({ run: true }, deps({ ttlMs: 10_000, legMinMs: 0 }));
+    const { u, s } = await pageOf();
+    await send(u, s, { start: 1 });
+    await send(u, s, { index: 0, hash: h1 });
+    await send(u, s, { index: 1, hash: h2 });
+    await send(u, s, { start: 2 });
+    expect(await send(u, s, { index: 0, hash: h3 })).toMatchObject({ planDone: true });
+    const over = await info(u, s);
+    expect(over["current"]).toBeNull();
+    expect((over["legs"] as { status: string }[]).map((l) => l.status)).toEqual(["completed", "completed"]);
+    expect(await send(u, s, { start: 1 })).toMatchObject({ ok: false, reason: "already finished" });
+    await run;
+  });
+
   it("a leg the wallet declined, then stopped on the page, ends the plan: nothing sent for it, later legs never run", async () => {
     await acked();
     const run = plan({ run: true }, deps({ ttlMs: 10_000, legMinMs: 0 }));

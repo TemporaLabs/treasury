@@ -428,7 +428,7 @@ function PlanPage({ info: first, solana }: { info: PlanInfo; solana?: SolanaSide
         } else {
           for (let i = step.next; i < step.calls.length; i++) {
             r = await sendCall(leg, step.calls[i]!, i, step.chainId);
-            if (!r || r["stop"]) break;
+            if (!r || r["stop"] || r["finished"]) break;
           }
         }
         setLocal(null);

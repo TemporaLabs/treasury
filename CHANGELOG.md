@@ -26,6 +26,7 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   you to check your wallet's activity first, and asks for nothing until you say that the earlier one was not sent. If it was
   sent, say that you have dealt with it, and run the command again if you still want this one. This covers `connect deposit`,
   `connect withdraw` and `invest deposit`; `connect plan` keeps its own record, for one plan at a time.
+- **A deposit that has completed is always shown as completed.**
 - **Only your own decline counts as one.** Another refusal, such as a node rejecting the request, now says that the transaction
   may have been sent.
 - **A step is sent only when the API says to send it next**, never because it reads `ready`.

@@ -221,6 +221,39 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     expect((await run)["status"]).toBe("stopped");
   });
 
+  /** The request as the API reads it once it has completed. */
+  const both = (r: any) => {
+    const verification = r.steps[0].verification;
+    r.steps.forEach((s: any) => Object.assign(s, { state: "landed", verification }));
+    return Object.assign(r, { state: "completed", next: { kind: "done", outcome: "completed" } });
+  };
+  /** The API says to wait. */
+  const unread = (r: any) => Object.assign(r, { state: "processing", next: { kind: "wait", retryAfterMs: 1 }, steps: [{ ...r.steps[0], state: "ready" }, { ...r.steps[1], state: "waiting", payload: undefined }] });
+
+  it.each(["submit", "status"])("a completed deposit is reported as completed (read at the %s)", async (read) => {
+    api.bend = (r, event) => (event === "start" ? r : event === read ? both(r) : unread(r));
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    expect(await p.post({ index: 0, hash: H(1) })).toMatchObject({ ok: true, finished: true });
+    const out = await run;
+    expect(out).toMatchObject({ status: "completed", calls_total: 1, txs: [{ hash: H(1), verified: "matched" }] });
+    expect(out["reason"]).toBeUndefined();
+    expect(api.submits).toHaveLength(1);
+  });
+
+  it("a sent step that is offered again after a wait is still refused, never sent twice", async () => {
+    api.bend = (r, event) => {
+      if (event === "start") return r;
+      unread(r);
+      return event === "submit" ? r : Object.assign(r, { state: "requires_action", next: { kind: "send", stepId: "s1", generation: (r.steps[0] as any).payload.generation } });
+    };
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    expect(String((await p.post({ index: 0, hash: H(1) }))["reason"])).toMatch(/asks for step s1 again after it was sent .*; not sent twice/);
+    expect((await run)["status"]).toBe("stopped");
+    expect(api.submits).toHaveLength(1);
+  });
+
   it("a second hash posted for a step already sent is refused", async () => {
     // Step 1 of 2 is sent and recorded, and the page is still open for step 2: a second hash for step 1 must be refused.
     const run = acknowledged("connect_deposit", { amount_usdc: "1" });

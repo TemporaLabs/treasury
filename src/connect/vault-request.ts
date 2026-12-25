@@ -296,8 +296,9 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
   const checked = (): string | undefined => {
     const c = checkSteps(request.steps as never, intent);
     if (!c.ok) return `refused${c.step !== null ? ` (step ${c.step + 1} of ${request.steps.length})` : ""}: ${c.reason}. Nothing more was sent; read the request with ${read}`;
-    // A step sent once and put up again (a new generation, or ready again) is never sent twice.
-    const again = request.steps.find((s) => sent.has(s.stepId) && s.state === "ready" && payloadOf(s) !== undefined);
+    // A step sent once and put up again (a new generation, or ready again) is never sent twice. While the API says to
+    // wait it asks for nothing, so the request is read again instead.
+    const again = nextOf(request).kind === "wait" ? undefined : request.steps.find((s) => sent.has(s.stepId) && s.state === "ready" && payloadOf(s) !== undefined);
     if (again) return `refused: the API asks for step ${again.stepId} again after it was sent (transaction ${sent.get(again.stepId)}); not sent twice. Read the request with ${read}`;
     return undefined;
   };
@@ -313,7 +314,8 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
     chainId: leg.chainId,
     done,
     requestId: rid,
-    total: () => request.steps.length,
+    // Once the API reads the request as completed, what was sent is all of it.
+    total: () => (request.state === "completed" ? done.length : request.steps.length),
     stopReason: () => stopReason,
     info: () => ({
       account: owner,
