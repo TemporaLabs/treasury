@@ -787,6 +787,60 @@ describe("invest withdraw", () => {
     await expect(run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true })).rejects.toThrow(/request_expired.*run the command again/);
   });
 
+  // The API gives the first authorization now and the second later, so the request is checked again between the two.
+  const inTurns = (second: ReturnType<typeof typed>) => {
+    const log: Log = [];
+    const t1 = typed({ sale: false, assets: idle });
+    const { payload: _none, ...waiting } = batch(1, typed({ sale: true, assets: stock }));
+    const client = api(log, {
+      positions: () => positions(),
+      withdraw: () => withdrawal([batch(0, t1), { ...waiting, state: "waiting" } as never]),
+      submit: () => withdrawal([{ ...batch(0, t1), state: "completed" }, batch(1, second)]),
+    });
+    return { log, go: run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message) };
+  };
+  const withNonce = (t: ReturnType<typeof typed>, digit: string) => ({ ...t, message: { ...t.message, nonce: `0x${digit.repeat(64)}` } });
+
+  it("counts what was already signed: a holding asked for again in a later step is refused, and the wallet is not asked", async () => {
+    // The API now shows only the new authorization, for the USDT the first one already moves in full.
+    const log: Log = [];
+    const t1 = typed({ sale: false, assets: idle });
+    const client = api(log, {
+      positions: () => positions(),
+      withdraw: () => withdrawal([batch(0, t1)]),
+      submit: () => withdrawal([batch(1, withNonce(t1, "7"))]),
+    });
+    await expect(run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true })).rejects.toThrow(/more than the account holds/);
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_typed"]);
+  });
+
+  it("refuses a later authorization that reuses the nonce of one already signed and says something else", async () => {
+    const { log, go } = inTurns(withNonce(typed({ sale: true, assets: stock }), "1"));
+    expect(await go).toMatch(/nonce/);
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_typed"]);
+  });
+
+  it("still signs a second authorization that comes later, for what the first did not move", async () => {
+    const { log, go } = inTurns(typed({ sale: true, assets: stock }));
+    await go;
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_typed", "wallet:sign_typed"]);
+  });
+
+  it("a withdrawal that stops after a signature was handed over says until when it may still be used", async () => {
+    const until = new Date(expiresAt * 1000).toISOString();
+    const { go } = inTurns(withNonce(typed({ sale: true, assets: stock }), "1"));
+    expect(await go).toContain(until);
+    expect(await go).toMatch(/do not start another withdrawal before then.*treasury invest balance/s);
+    // Refused before anything was signed: nothing to wait for.
+    const none = await run(api([], { positions: () => positions(), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle, recipient: STRANGER }))]) }), wallet([], signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message);
+    expect(none).not.toMatch(/do not start another withdrawal/);
+    // Declined on the second: the first signature never left the command.
+    let n = 0;
+    const declined = await run(api([], { positions: () => positions(), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle })), batch(1, typed({ sale: true, assets: stock }))]) }), wallet([], (a) => { if (++n === 2) throw new Error("declined"); return signs(a); }), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message);
+    expect(declined).toMatch(/declined/);
+    expect(declined).not.toMatch(/do not start another withdrawal/);
+  });
+
   it("refuses a request that debits another smart account than the positions name", async () => {
     const log: Log = [];
     const client = api(log, { positions: () => positions(STRANGER), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle }))]) });
@@ -879,7 +933,7 @@ describe("where the wallet is asked", () => {
     const flow = readFileSync(join(dir, "flow.ts"), "utf8");
     const driveBody = flow.slice(flow.indexOf("export async function drive"));
     // In `drive`, the check comes before the step is prepared, and the step is prepared before the wallet is asked.
-    const check = driveBody.indexOf("o.check(request)");
+    const check = driveBody.indexOf("o.check(request, signed)");
     const prepare = driveBody.indexOf("o.prepare(request, step)");
     const ask = driveBody.indexOf("deps.wallet.ask(");
     expect(check).toBeGreaterThan(0);

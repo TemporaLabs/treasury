@@ -175,16 +175,19 @@ export async function drive(
   first: Request,
   owner: Address,
   o: {
-    check: (r: Request) => { ok: true } | { ok: false; step: number | null; reason: string };
+    /** `signed` is the typed data the wallet has already signed for this request, each as it was signed. */
+    check: (r: Request, signed: readonly Record<string, unknown>[]) => { ok: true } | { ok: false; step: number | null; reason: string };
     prepare: (r: Request, s: Step) => Prepared | Promise<Prepared>;
     did?: Did;
   },
   deps: DriveDeps,
 ): Promise<Driven> {
   const acted: Driven["acted"] = [];
+  const handed: Record<string, unknown>[] = [];
   try {
-    return await carry(first, owner, o, deps, acted);
+    return await carry(first, owner, o, deps, acted, handed);
   } catch (e) {
+    if (handed.length > 0) throw stillUsable(e, handed);
     // Once a transfer was sent, whatever stopped the command names it: running the command again would send a second.
     const sent = acted.find((a) => a.kind === "send");
     const why = e instanceof Error ? e.message : String(e);
@@ -196,14 +199,28 @@ export async function drive(
   }
 }
 
-async function carry(first: Request, owner: Address, o: Parameters<typeof drive>[2], deps: DriveDeps, acted: Driven["acted"]): Promise<Driven> {
+/**
+ * A withdrawal that stopped after a signed authorization was handed to the API: it may still be used until it expires,
+ * whatever stopped the command, so a new withdrawal waits for that.
+ */
+function stillUsable(e: unknown, handed: readonly Record<string, unknown>[]): Error {
+  const until = Math.max(...handed.map((t) => Number((t["message"] as { expiresAt?: unknown }).expiresAt)));
+  return new Error(
+    `${(e instanceof Error ? e.message : String(e)).replace(/\.$/, "")}. What you signed may still be used until ${new Date(until * 1000).toISOString()}: ` +
+      `do not start another withdrawal before then. After that, read \`treasury invest balance\` to see what has moved, and run the command again for what is left.`,
+  );
+}
+
+/** `handed` receives each typed data whose signature is handed to the API, just before it is. */
+async function carry(first: Request, owner: Address, o: Parameters<typeof drive>[2], deps: DriveDeps, acted: Driven["acted"], handed: Record<string, unknown>[]): Promise<Driven> {
   const call = <T>(fn: (c: Client, token: string) => Promise<Result<T>>) => asOwner(owner, deps.wallet.signIn, fn, { client: deps.client, now: deps.now });
   const answered = new Set<string>();
+  const signed: Record<string, unknown>[] = [];
   let request = first;
   let watchUntil = deps.now() + deps.watchMs;
 
   for (;;) {
-    const c = o.check(request);
+    const c = o.check(request, signed);
     if (!c.ok) {
       throw new Error(`refused${c.step !== null ? ` (step ${c.step + 1} of ${request.steps.length})` : ""}: ${c.reason}. Nothing more was signed or sent; request ${request.requestId}`);
     }
@@ -227,7 +244,7 @@ async function carry(first: Request, owner: Address, o: Parameters<typeof drive>
       // half withdrawn for as long as the owner takes, long enough for it to be rebalanced in between.
       const group = next.kind === "sign_typed_data" ? ready.filter((s) => s.kind === "sign_typed_data") : [next];
       if (acted.length + group.length > INVEST.maxSteps) throw new Error(`refused: request ${request.requestId} asks for more than ${INVEST.maxSteps} steps`);
-      const given: { step: Step; kind: WalletAsk["kind"]; value: string }[] = [];
+      const given: { step: Step; ask: WalletAsk; value: string }[] = [];
       for (const step of group) {
         const { view, ask } = await o.prepare(request, step);
         if (o.did && ask.kind === "send") o.did.transferAsked = true;
@@ -240,9 +257,12 @@ async function carry(first: Request, owner: Address, o: Parameters<typeof drive>
         answered.add(keyOf(step));
         const value = answer.kind === "answered" ? answer.value : answer.hash;
         acted.push({ stepId: step.stepId, kind: ask.kind, value });
-        given.push({ step, kind: ask.kind, value });
+        if (ask.kind === "sign_typed") signed.push(ask.typedData);
+        given.push({ step, ask, value });
       }
-      for (const { step, kind, value } of given) {
+      for (const { step, ask, value } of given) {
+        const kind = ask.kind;
+        if (ask.kind === "sign_typed") handed.push(ask.typedData);
         const body =
           kind === "send"
             ? // The wallet's own view of the transaction is not read here: the API reads the chain itself, at this hash.
@@ -258,7 +278,7 @@ async function carry(first: Request, owner: Address, o: Parameters<typeof drive>
           }
           const what = `The API did not take step ${step.stepId} of request ${request.requestId}`;
           if (acted.some((a) => a.kind === "send")) throw new Error(`${what} (${codeOf(r)})`);
-          const again = r.error.code === "request_expired" ? " The request expired before the API took the signature: run the command again." : "";
+          const again = r.error.code === "request_expired" && handed.length === 0 ? " The request expired before the API took the signature: run the command again." : "";
           throw new Error(`${failure(what, r).message}${again}`);
         }
         request = r.body;

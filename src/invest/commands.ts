@@ -239,7 +239,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           const r = await call(o, w, c, (cl, token) => cl.withdrawals.prepare({ body: { product, amount: { kind: "all" } } }, { ownerToken: token }));
           if (!r.ok) throw failure("The API did not start the withdrawal", r);
           const id = portfolioIdOf(r.body);
-          return drive(r.body, o, { check: (q) => checkWithdrawal(q, o, h, id, now()), prepare: (q, s) => prepareWithdrawal(q, s, o, h, product) }, driveDeps(w, c));
+          return drive(r.body, o, { check: (q, signed) => checkWithdrawal(q, o, h, id, now(), signed), prepare: (q, s) => prepareWithdrawal(q, s, o, h, product) }, driveDeps(w, c));
         },
         settledText,
       );

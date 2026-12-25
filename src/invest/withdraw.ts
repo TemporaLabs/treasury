@@ -5,7 +5,8 @@
  * Before each one reaches the wallet, every authorization in the request is held by the client's own check
  * (`checkPortfolioWithdrawal`) to the provider's withdrawal form exactly, on BNB Chain, debiting the owner's smart
  * account, paying the owner's own wallet, settling in USDT, expiring within `INVEST.maxAuthorizationLifetimeSeconds`,
- * matching the plan the API attached to it, and asking in total for no more of each asset than the account holds.
+ * matching the plan the API attached to it, and asking in total for no more of each asset than the account holds. What
+ * the wallet has already signed for the request counts toward that total, whatever the API shows of it later.
  *
  * The smart account and its holdings are read from the API's positions (`invest balance` shows the same), not from the
  * request: a request naming another smart account than the positions do is refused before anything is signed.
@@ -112,7 +113,8 @@ export function portfolioIdOf(r: Request): string {
   );
 }
 
-export function checkWithdrawal(r: Request, owner: Address, h: Holding, portfolioId: string, now: number) {
+/** `h` is what the account held before the first signature, and `signed` what the wallet has signed since: both hold for the whole request. */
+export function checkWithdrawal(r: Request, owner: Address, h: Holding, portfolioId: string, now: number, signed: readonly Record<string, unknown>[]) {
   if (typeof r.smartAccount === "string" && r.smartAccount.toLowerCase() !== h.smartAccount.toLowerCase()) {
     return { ok: false as const, step: null, reason: `the request debits ${r.smartAccount}, not the smart account ${h.smartAccount} your positions name` };
   }
@@ -127,6 +129,7 @@ export function checkWithdrawal(r: Request, owner: Address, h: Holding, portfoli
     settlementAssetId: BNB_USDT_ASSET_ID,
     amount: { kind: "all" },
     holdings: h.holdings,
+    signed,
     now,
     maxLifetimeSeconds: INVEST.maxAuthorizationLifetimeSeconds,
   });
