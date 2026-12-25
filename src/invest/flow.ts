@@ -256,8 +256,10 @@ async function carry(first: Request, owner: Address, o: Parameters<typeof drive>
                 `Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`,
             );
           }
-          const again = r.error.code === "request_expired" && !acted.some((a) => a.kind === "send") ? " The request expired before the API took the signature: run the command again." : "";
-          throw new Error(`${failure(`The API did not take step ${step.stepId} of request ${request.requestId}`, r).message}${again}`);
+          const what = `The API did not take step ${step.stepId} of request ${request.requestId}`;
+          if (acted.some((a) => a.kind === "send")) throw new Error(`${what} (${codeOf(r)})`);
+          const again = r.error.code === "request_expired" ? " The request expired before the API took the signature: run the command again." : "";
+          throw new Error(`${failure(what, r).message}${again}`);
         }
         request = r.body;
       }

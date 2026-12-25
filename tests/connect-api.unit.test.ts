@@ -282,6 +282,22 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     }
   });
 
+  it("a request that cannot be read after a send is recorded gives the API's code only, names the transaction, and says not to send it again", async () => {
+    let reads = 0;
+    const refused = { ok: false, status: 429, error: { code: "rate_limited", message: "Too many calls. Try again shortly.", outcome: "refused" }, retryAfter: 5, traceId: "t1" };
+    const mcp = asDotted<McpClient>(new Proxy(api.flat, { get: (t, n: string) => (n === "status" ? async () => (reads++, refused) : (t as any)[n]) }));
+    api.bend = (r, event) => (event === "submit" ? Object.assign(r, { state: "processing", next: { kind: "wait" } }) : r);
+    const first = await cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "1" }, deps({ mcp }));
+    const run = cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "1", ack: first["ack"] }, deps({ mcp }));
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    for (const said of [String(reply["reason"]), String((await run)["reason"])]) {
+      expect(said).toContain(`request req_1 could not be read (rate_limited, trace t1); transaction ${H(1)} was recorded. Do not send it again`);
+      expect(said).not.toMatch(/try again|trying again|run the command again/i);
+    }
+    expect(reads).toBe(1);
+  });
+
   it("a request that runs out after a step was sent says to check that transaction before starting a new deposit", async () => {
     api.bend = (r, event) => (event === "start" ? r : Object.assign(r, { state: "requires_action", next: { kind: "expired" } }));
     const run = acknowledged("connect_deposit", { amount_usdc: "1" });

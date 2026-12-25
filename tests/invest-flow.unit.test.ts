@@ -451,6 +451,26 @@ describe("a transfer the API gave no answer about", () => {
     expect(e.message).toMatch(why);
     expect(e.message).not.toMatch(/try again|run the command again/i);
   });
+
+  it.each(["request_expired", "rate_limited"])("sent, then a signature the API asked for again is refused (%s): its code only, and never to run the command again", async (code) => {
+    readAccount = async () => ({ deployed: false });
+    const again = { ...enrol(), payload: { ...(enrol().payload as object), generation: 2 } };
+    let signatures = 0;
+    const client = api([], {
+      deposit: () => request({ steps: [enrol(), transfer({ state: "waiting", payload: false })] as never }),
+      submit: (i) => {
+        if (i.path.stepId === "s2") return request({ smartAccount: ACCOUNT, steps: [again, transfer({ state: "submitted", payload: false })] as never });
+        return ++signatures === 1
+          ? request({ smartAccount: ACCOUNT, steps: [enrol("completed"), transfer()] as never })
+          : { ok: false, status: 410, error: { code, message: "Try again: run the command again.", outcome: "failed" }, retryAfter: 5, traceId: "t1" };
+      },
+    });
+    const e = (await run(client, wallet([], signs), "invest_deposit", { product: PRODUCT, amount_usdt: "100" }).catch((x: Error) => x)) as Error;
+    expect(signatures).toBe(2);
+    expect(e.message).toContain(`The transfer was sent from your wallet (transaction ${HASH}). Do not send it again`);
+    expect(e.message).toContain(`did not take step s1 of request req_1 (${code}, trace t1)`);
+    expect(e.message).not.toMatch(/try again|run the command again/i);
+  });
 });
 
 describe("a first deposit refused after the enrolment was signed", () => {
