@@ -557,6 +557,22 @@ describe("connect plan --run: one page for every leg (#174)", () => {
     expect(opened).toHaveLength(1);
   });
 
+  it("a leg whose request ends with a step that did not land ends the plan, never as completed", async () => {
+    await acked();
+    api.bend = (r, event) => {
+      if (event === "start") return r;
+      Object.assign(r.steps[0] as any, { state: "landed" });
+      Object.assign(r.steps[1] as any, { state: "reverted" });
+      return Object.assign(r, { state: "completed", next: { kind: "done", outcome: "completed" } }) as typeof r;
+    };
+    const run = plan({ run: true }, deps({ ttlMs: 10_000, legMinMs: 0 }));
+    const { u, s } = await pageOf();
+    await send(u, s, { start: 1 });
+    expect(await send(u, s, { index: 0, hash: h1 })).toMatchObject({ stop: true });
+    expect((await run)["status"]).toBe("stopped");
+    expect(readPlan()!.legs.map((l) => l.status)).toEqual(["stopped", "pending"]);
+  });
+
   it("once the plan is over, its page can still read how each leg ended, and nothing can be started", async () => {
     await acked();
     const run = plan({ run: true }, deps({ ttlMs: 10_000, legMinMs: 0 }));

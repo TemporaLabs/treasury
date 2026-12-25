@@ -241,6 +241,20 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     expect(api.submits).toHaveLength(1);
   });
 
+  it.each(["reverted", "mismatch", "waiting"])("a completed request with a step that reads %s is not reported as completed", async (state) => {
+    api.bend = (r, event) => {
+      if (event === "start") return r;
+      both(r);
+      Object.assign(r.steps[1] as any, { state });
+      return r;
+    };
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    expect(reply).toMatchObject({ stop: true, reason: expect.stringMatching(new RegExp(`ended as completed, but the API reads its step s2 as ${state};.*Do not send it again`)) });
+    expect(await run).toMatchObject({ status: "stopped", calls_total: 2 });
+  });
+
   it("a sent step that is offered again after a wait is still refused, never sent twice", async () => {
     api.bend = (r, event) => {
       if (event === "start") return r;
