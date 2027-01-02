@@ -25,6 +25,8 @@ export interface StepView {
   facts: { label: string; value: string }[];
   /** A caution shown above the wallet button, when the step needs one. */
   warning?: string;
+  /** What the owner is agreeing to, one line each, shown above the wallet button on every step that carries it. */
+  terms?: readonly string[];
 }
 
 /** One thing the wallet is asked to do. */

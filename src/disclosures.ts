@@ -8,7 +8,7 @@
  * and nowhere else.
  */
 export const DISCLOSURES = {
-  source: "Agent Treasury — pre-deposit disclosures, 2026-09-15 (wording revised 2026-10-04: Tempora Labs named in full; 2026-10-12: withdrawals subject to liquidity, and the Solana co-signer)",
+  source: "Agent Treasury — pre-deposit disclosures, 2026-09-15 (wording revised 2026-10-04: Tempora Labs named in full; 2026-10-12: withdrawals subject to liquidity, and the Solana co-signer; 2026-12-24: fees can change without notice)",
   presentBefore: "the depositor's first deposit, on every distribution surface",
   items: [
     "EVERY VAULT THIS CLIENT OFFERS TODAY IS A TEST VAULT — unproven, and named as such on-chain. They exist to exercise the product, not to hold savings. Deposit only an amount you are fully prepared to lose entirely, and do not move significant funds into one.",
@@ -19,7 +19,7 @@ export const DISCLOSURES = {
     "A withdrawal is served from the vault's liquid balance and then by unwinding its positions. In stressed conditions part of a position may not be withdrawable immediately; earn_balance reports what is exitable now, simulated at the current block.",
     "Deposits into a whitelist-gated vault are accepted only from accounts the fund has admitted. Withdrawals are not gated: an account that holds shares can leave, subject to the vault's liquidity. On Solana, Kamino's program can require a co-signer on every withdrawal, which would stop exits until it co-signs; none is required today.",
     "The vault's current holdings, weights and fees are on-chain and publicly readable at the vault's address.",
-    "Each default vault, and the demo vault, is a destination curated by Tempora Labs. Tempora Labs can set fees on it as curator (a management fee and a performance fee, both readable on-chain; check them before depositing). This client offers it because it is a Tempora Labs vault, not because it is the best-yielding vault available.",
+    "Each default vault, and the demo vault, is a destination curated by Tempora Labs. Tempora Labs can set fees on it as curator (a management fee and a performance fee, both readable on-chain; check them before depositing), and can add or change one without notice. This client offers it because it is a Tempora Labs vault, not because it is the best-yielding vault available.",
   ],
   clientNotes: [
     "This client never signs, sends, or moves funds. Every transaction is signed by the operator's own wallet (through `connect`) or the operator's own signer, and the operator is responsible for what it signs.",
@@ -41,11 +41,11 @@ export const DISCLOSURES = {
       "Your money goes into third-party protocols that Tempora Labs does not control. They can fail.",
       "Any yield you see is past performance, not a promise.",
       "You can withdraw, but in stressed markets part of your money may not come out right away.",
-      "Tempora Labs runs this vault and can charge fees on it. It is offered because it is a Tempora Labs vault, not because it pays the most. Its holdings and fees are public on-chain.",
+      "Tempora Labs runs this vault and can add or change its fees without notice. It is offered because it is a Tempora Labs vault, not because it pays the most. Its holdings and fees are public on-chain.",
     ],
     /** The last `deposit` sentence, for an acknowledgement that names more than one vault (`connect plan`). */
     feesSeveral:
-      "Tempora Labs runs these vaults and can charge fees on them. They are offered because they are Tempora Labs vaults, not because they pay the most. Their holdings and fees are public on-chain.",
+      "Tempora Labs runs these vaults and can add or change their fees without notice. They are offered because they are Tempora Labs vaults, not because they pay the most. Their holdings and fees are public on-chain.",
     /** Added before a deposit into a vault whose registry row is not open to every account. */
     gatedDeposit: "This vault only accepts deposits from accounts Tempora Labs has admitted. If yours is not one, the deposit will fail.",
     always: [
@@ -55,6 +55,16 @@ export const DISCLOSURES = {
     fullTerms: "Ask your agent for the full terms at any time.",
   },
 } as const;
+
+/**
+ * What an owner reads before anything is signed for a portfolio deposit (`invest deposit`), after the portfolio's own fee
+ * and terms (`src/invest/terms.ts`).
+ */
+export const PORTFOLIO_DISCLOSURES = [
+  "Our trading partner trades for your smart account without asking you again. During a trade, your money leaves your smart account and passes through accounts or contracts our partner uses. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
+  "Trades also bear market costs, such as the gap between buying and selling prices. These are not fees.",
+  "This is not a bank deposit, and there is no deposit insurance. The value of your portfolio is not guaranteed. It can go down.",
+] as const;
 
 /**
  * What preparing again does, said the same way by every command that starts a request with the Tempora API. The API

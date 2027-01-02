@@ -47541,7 +47541,7 @@ async function solanaPrepareWithdraw(vault, account, receiver, args) {
 
 // src/disclosures.ts
 var DISCLOSURES = {
-  source: "Agent Treasury \u2014 pre-deposit disclosures, 2026-09-15 (wording revised 2026-10-04: Tempora Labs named in full; 2026-10-12: withdrawals subject to liquidity, and the Solana co-signer)",
+  source: "Agent Treasury \u2014 pre-deposit disclosures, 2026-09-15 (wording revised 2026-10-04: Tempora Labs named in full; 2026-10-12: withdrawals subject to liquidity, and the Solana co-signer; 2026-12-24: fees can change without notice)",
   presentBefore: "the depositor's first deposit, on every distribution surface",
   items: [
     "EVERY VAULT THIS CLIENT OFFERS TODAY IS A TEST VAULT \u2014 unproven, and named as such on-chain. They exist to exercise the product, not to hold savings. Deposit only an amount you are fully prepared to lose entirely, and do not move significant funds into one.",
@@ -47552,7 +47552,7 @@ var DISCLOSURES = {
     "A withdrawal is served from the vault's liquid balance and then by unwinding its positions. In stressed conditions part of a position may not be withdrawable immediately; earn_balance reports what is exitable now, simulated at the current block.",
     "Deposits into a whitelist-gated vault are accepted only from accounts the fund has admitted. Withdrawals are not gated: an account that holds shares can leave, subject to the vault's liquidity. On Solana, Kamino's program can require a co-signer on every withdrawal, which would stop exits until it co-signs; none is required today.",
     "The vault's current holdings, weights and fees are on-chain and publicly readable at the vault's address.",
-    "Each default vault, and the demo vault, is a destination curated by Tempora Labs. Tempora Labs can set fees on it as curator (a management fee and a performance fee, both readable on-chain; check them before depositing). This client offers it because it is a Tempora Labs vault, not because it is the best-yielding vault available."
+    "Each default vault, and the demo vault, is a destination curated by Tempora Labs. Tempora Labs can set fees on it as curator (a management fee and a performance fee, both readable on-chain; check them before depositing), and can add or change one without notice. This client offers it because it is a Tempora Labs vault, not because it is the best-yielding vault available."
   ],
   clientNotes: [
     "This client never signs, sends, or moves funds. Every transaction is signed by the operator's own wallet (through `connect`) or the operator's own signer, and the operator is responsible for what it signs.",
@@ -47574,10 +47574,10 @@ var DISCLOSURES = {
       "Your money goes into third-party protocols that Tempora Labs does not control. They can fail.",
       "Any yield you see is past performance, not a promise.",
       "You can withdraw, but in stressed markets part of your money may not come out right away.",
-      "Tempora Labs runs this vault and can charge fees on it. It is offered because it is a Tempora Labs vault, not because it pays the most. Its holdings and fees are public on-chain."
+      "Tempora Labs runs this vault and can add or change its fees without notice. It is offered because it is a Tempora Labs vault, not because it pays the most. Its holdings and fees are public on-chain."
     ],
     /** The last `deposit` sentence, for an acknowledgement that names more than one vault (`connect plan`). */
-    feesSeveral: "Tempora Labs runs these vaults and can charge fees on them. They are offered because they are Tempora Labs vaults, not because they pay the most. Their holdings and fees are public on-chain.",
+    feesSeveral: "Tempora Labs runs these vaults and can add or change their fees without notice. They are offered because they are Tempora Labs vaults, not because they pay the most. Their holdings and fees are public on-chain.",
     /** Added before a deposit into a vault whose registry row is not open to every account. */
     gatedDeposit: "This vault only accepts deposits from accounts Tempora Labs has admitted. If yours is not one, the deposit will fail.",
     always: [
@@ -47587,6 +47587,11 @@ var DISCLOSURES = {
     fullTerms: "Ask your agent for the full terms at any time."
   }
 };
+var PORTFOLIO_DISCLOSURES = [
+  "Our trading partner trades for your smart account without asking you again. During a trade, your money leaves your smart account and passes through accounts or contracts our partner uses. On the blockchain the partner's key can do more than trade; what keeps your funds in place is the partner's own systems and how it protects that key. Your wallet stays the owner.",
+  "Trades also bear market costs, such as the gap between buying and selling prices. These are not fees.",
+  "This is not a bank deposit, and there is no deposit insurance. The value of your portfolio is not guaranteed. It can go down."
+];
 var REPLACES_EARLIER = "PREPARING AGAIN REPLACES: this cancels an earlier request of the same kind, for the same wallet and the same vault or portfolio, that was still waiting to be signed, even one prepared in another session. What that request already put in front of a wallet can still be confirmed there, and the money could then move twice: have the operator close any earlier signing page or wallet prompt first.";
 
 // src/connect/session.ts
@@ -53578,14 +53583,16 @@ function ownerWallet(ownerInput, title, deps = {}) {
   let page;
   const opened = () => page ??= (deps.openPage ?? openInvestPage)(owner, title, { open: deps.open ?? announce, ttlMs: deps.ttlMs ?? INVEST.pageTtlMs });
   let shown;
+  let terms;
   const ask = async (view2, a) => {
     const p = await opened();
     shown = p.url;
-    return p.ask(view2, a);
+    return p.ask(terms ? { ...view2, terms } : view2, a);
   };
   return {
     ask,
     url: () => shown,
+    showTerms: (t) => void (terms = t),
     signIn: async (signer2, message) => {
       const c = checkChallenge(message, { host: apiHost(), owner: signer2, now: now() });
       const a = await ask(
@@ -53680,10 +53687,12 @@ async function carry2(first, owner, o2, deps, acted) {
       const given = [];
       for (const step of group) {
         const { view: view2, ask } = await o2.prepare(request, step);
+        if (o2.did && ask.kind === "send") o2.did.transferAsked = true;
         const answer = await deps.wallet.ask(view2, ask).catch((e4) => {
           const why = e4 instanceof Error ? e4.message : String(e4);
           throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: read it with \`treasury invest request\` before trying again` : why);
         });
+        if (o2.did && ask.kind === "sign_bytes") o2.did.enrolled = true;
         answered.add(keyOf2(step));
         const value = answer.kind === "answered" ? answer.value : answer.hash;
         acted.push({ stepId: step.stepId, kind: ask.kind, value });
@@ -53701,7 +53710,7 @@ async function carry2(first, owner, o2, deps, acted) {
               `the transfer was sent from your wallet (transaction ${value}), but the API ${notRecorded(r2)} it (${codeOf(r2)}). Do not send it again. Check the transaction on BNB Chain, and read request ${request.requestId} with \`treasury invest request\`.`
             );
           }
-          const again = r2.error.code === "request_expired" && !acted.some((a) => a.kind === "send") ? " The request expired before it was signed: run the command again." : "";
+          const again = r2.error.code === "request_expired" && !acted.some((a) => a.kind === "send") ? " The request expired before the API took the signature: run the command again." : "";
           throw new Error(`${failure3(`The API did not take step ${step.stepId} of request ${request.requestId}`, r2).message}${again}`);
         }
         request = r2.body;
@@ -69392,11 +69401,11 @@ function checkDeposit(r, raw) {
 function prepareDeposit(r, s2, raw, product) {
   const p = s2.payload ?? {};
   if (s2.kind === "sign_message") {
-    if (typeof p.bytes !== "string" || !p.bytes.startsWith("0x")) throw new Error("refused: the enrolment step carries no code to sign; nothing was signed or sent");
+    if (typeof p.bytes !== "string" || !p.bytes.startsWith("0x")) throw new Error("refused: the enrolment step carries no code to sign, so nothing is offered to sign for it");
     return {
       view: {
         title: "Open your Smart Growth account",
-        description: `Your wallet signs once to open your own account on ${product}. Nothing moves with this signature.`,
+        description: `Your wallet signs once to open your own account on ${product}. This step sends no USDT.`,
         facts: [
           { label: "Portfolio", value: product },
           { label: "What you sign", value: p.bytes }
@@ -69406,7 +69415,7 @@ function prepareDeposit(r, s2, raw, product) {
       ask: { kind: "sign_bytes", bytes: p.bytes }
     };
   }
-  if (typeof p.data !== "string" || !p.data.startsWith("0x")) throw new Error("refused: the transfer step carries no calldata; nothing was signed or sent");
+  if (typeof p.data !== "string" || !p.data.startsWith("0x")) throw new Error("refused: the transfer step carries no calldata, so nothing is sent for it");
   return {
     view: {
       title: "Send USDT to your Smart Growth account",
@@ -69468,7 +69477,12 @@ async function readAccount(account) {
   return { deployed: true, rootValidator, owner };
 }
 var NOTHING_DONE = "Nothing was sent or authorized";
-var noTransfer = (enrolled) => enrolled ? "No USDT was sent. You did sign the enrolment just now: it opens your account with the portfolio provider and moves no money" : "No USDT was sent";
+var NO_TRANSFER = "This command sent no USDT";
+function afterEnrolment(e4, transferAsked) {
+  const why = (e4 instanceof Error ? e4.message : String(e4)).replace(/\.?$/, ".");
+  const sent = transferAsked || why.includes(NO_TRANSFER) ? "" : ` ${NO_TRANSFER}.`;
+  return new Error(`${why}${sent} You did sign the enrolment just now. It is meant to open your account with the portfolio provider; Treasury cannot read the code you signed.`);
+}
 async function onChain(account, read, done) {
   try {
     return await read(account);
@@ -69483,7 +69497,7 @@ function assertOwnedNow(owner, account, c, done) {
   }
 }
 async function assertMayReceive(owner, account, o2) {
-  const done = `${noTransfer(o2.enrolled)} (request ${o2.requestId})`;
+  const done = `${NO_TRANSFER} (request ${o2.requestId})`;
   if (await accountNumber(owner, account) === void 0) {
     throw new Error(
       `refused: Treasury could not verify that smart account ${account} was made for your wallet ${owner}, so it will not send a deposit there. ${done}. Nothing is wrong with your wallet. If this account already holds your money, you may be able to withdraw it with \`treasury invest withdraw\``
@@ -69497,6 +69511,34 @@ async function assertMayWithdraw(owner, account, read = readAccount) {
   else if (await accountNumber(owner, account) === void 0) {
     throw new Error(`refused: smart account ${account} is not on ${BNB_INFO.name} yet, and Treasury could not verify that it was made for your wallet ${owner}. ${NOTHING_DONE}, and nothing is wrong with your wallet`);
   }
+}
+
+// src/invest/terms.ts
+var pct = (n) => Number(n.toFixed(2)) === n ? n.toFixed(2) : n.toLocaleString("en-US", { maximumSignificantDigits: 17 });
+var isFee = (n) => typeof n === "number" && n >= 0 && n <= 100;
+var isTexts = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+function portfolioTerms(p) {
+  const { swapFeePct: fee, platformFeeConfirmed, text: text3 } = p.terms ?? {};
+  const warnings = p.warnings ?? [];
+  if (!(fee === null || isFee(fee)) || typeof platformFeeConfirmed !== "boolean") return void 0;
+  if (typeof p.status !== "string" || !(text3 === void 0 || typeof text3 === "string") || !isTexts(warnings)) return void 0;
+  return [
+    fee !== null ? `Trading fee: ${fee > 0 ? "up to " : ""}${pct(fee)}% of each trade.` : "Trading fee: not set yet. The Tempora API lists no figure for this portfolio.",
+    platformFeeConfirmed ? "Platform fee: confirmed, but its amount is not listed. A deposit is refused until it is." : "Platform fee: not confirmed yet.",
+    ...text3 ? [text3] : [],
+    ...p.status === "live" ? [] : [`This portfolio's status is ${p.status}. Any deposit is real money.`],
+    ...warnings,
+    ...PORTFOLIO_DISCLOSURES
+  ];
+}
+function termsToDeposit(p) {
+  const terms = portfolioTerms(p);
+  if (!terms) throw new Error(`refused: the fee and terms of ${p.id} could not be read from the Tempora API, so nothing is offered to sign. Nothing was signed or sent; try again later`);
+  if (p.terms.swapFeePct === null) throw new Error(`refused: the Tempora API lists no trading fee for ${p.id} yet, so nothing is offered to sign. Nothing was signed or sent`);
+  if (p.terms.platformFeeConfirmed) {
+    throw new Error(`refused: the platform fee of ${p.id} is confirmed but its amount is not listed, so nothing is offered to sign. Nothing was signed or sent. Check for a newer version of Treasury`);
+  }
+  return terms;
 }
 
 // src/invest/withdraw.ts
@@ -69661,7 +69703,7 @@ function buildInvestCommands(deps = {}) {
     "invest_products",
     {
       title: "List Smart Growth portfolios",
-      description: "The Smart Growth portfolios the Tempora API offers, read from the API now: each one's `id` (the value every other invest command takes as `product`), name, status, chain and deposit token, its minimums (`minimum.firstDepositUsd` for a first deposit, `minimum.topUpUsd` for a later one), the forms a deposit and a withdrawal may take (`amountForms`), and the steps the owner's wallet will be asked for (`steps`). A portfolio whose status is not `live` may refuse a deposit: say so to the operator. No sign-in is needed.",
+      description: "The Smart Growth portfolios the Tempora API offers, read from the API now: each one's `id` (the value every other invest command takes as `product`), name, status, chain and deposit token, its minimums (`minimum.firstDepositUsd` for a first deposit, `minimum.topUpUsd` for a later one), the forms a deposit and a withdrawal may take (`amountForms`), the steps the owner's wallet will be asked for (`steps`), and the fee and terms an owner reads before depositing (`terms`): show those to the operator, word for word, before a first deposit. A portfolio whose status is not `live` may refuse a deposit: say so to the operator. No sign-in is needed.",
       inputSchema: {}
     },
     guarded2(async () => {
@@ -69678,7 +69720,8 @@ function buildInvestCommands(deps = {}) {
           tokens: p.tokens,
           minimum: p.minimum,
           amountForms: p.amountForms,
-          steps: p.steps
+          steps: p.steps,
+          terms: portfolioTerms(p) ?? ["The fee and terms could not be read; a deposit is refused until they can."]
         }))
       });
     })
@@ -69707,7 +69750,7 @@ function buildInvestCommands(deps = {}) {
     "invest_deposit",
     {
       title: "Deposit USDT into a Smart Growth portfolio",
-      description: `Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in \`invest products\`. Answers with the request and its state: \`completed\` once the transfer has landed and been verified by the API. A request still settling is read again with \`invest request\`. Never repeat a deposit whose transfer was sent: read its request first. ${REPLACES_EARLIER}`,
+      description: `Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. The page shows the portfolio's fee and terms before the first signature. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in \`invest products\`. Answers with the request and its state: \`completed\` once the transfer has landed and been verified by the API. A request still settling is read again with \`invest request\`. Never repeat a deposit whose transfer was sent: read its request first. ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg2,
         amount_usdt: external_exports.string().describe('the USDT amount the operator chose, as a plain decimal with at most 6 places, e.g. "100" or "12.5"')
@@ -69718,17 +69761,18 @@ function buildInvestCommands(deps = {}) {
       const out = await withWallet(
         `Invest: deposit into ${product}`,
         async (o2, w, c) => {
-          await portfolio(c, product);
+          w.showTerms(termsToDeposit(await portfolio(c, product)));
           const r = await call3(o2, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure3("The API did not start the deposit", r);
-          let enrolled = false;
           const prepare = async (q, s2) => {
             const p = prepareDeposit(q, s2, raw, product);
-            if (p.ask.kind === "send") await assertMayReceive(o2, getAddress(q.smartAccount), { requestId: q.requestId, enrolled, read: deps.readAccount });
-            else enrolled = true;
+            if (p.ask.kind === "send") await assertMayReceive(o2, getAddress(q.smartAccount), { requestId: q.requestId, read: deps.readAccount });
             return p;
           };
-          return drive(r.body, o2, { check: (q) => checkDeposit(q, raw), prepare }, driveDeps(w, c));
+          const did = { enrolled: false, transferAsked: false };
+          return drive(r.body, o2, { check: (q) => checkDeposit(q, raw), prepare, did }, driveDeps(w, c)).catch((e4) => {
+            throw did.enrolled ? afterEnrolment(e4, did.transferAsked) : e4;
+          });
         },
         settledText
       );

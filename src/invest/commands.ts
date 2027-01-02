@@ -24,8 +24,9 @@ import { redactEndpoints } from "../redact.js";
 import { apiClient, apiUrl, asOwner, failure, notConnected } from "./api.js";
 import { BNB_USDT } from "./chain.js";
 import { checkDeposit, depositBody, INVEST_CHAIN_ID, parseUsdt, prepareDeposit } from "./deposit.js";
-import { drive, ownerWallet, summary, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
-import { assertMayReceive, assertMayWithdraw, readAccount } from "./account.js";
+import { drive, ownerWallet, summary, type Did, type DriveDeps, type OwnerWallet, type WalletDeps } from "./flow.js";
+import { afterEnrolment, assertMayReceive, assertMayWithdraw, readAccount } from "./account.js";
+import { portfolioTerms, termsToDeposit } from "./terms.js";
 import { checkWithdrawal, holdingOf, listsUsdt, portfolioIdOf, prepareWithdrawal, readIdleUsdt, withIdleUsdt } from "./withdraw.js";
 
 /** One JSON document, the way every treasury command answers. */
@@ -125,7 +126,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     {
       title: "List Smart Growth portfolios",
       description:
-        "The Smart Growth portfolios the Tempora API offers, read from the API now: each one's `id` (the value every other invest command takes as `product`), name, status, chain and deposit token, its minimums (`minimum.firstDepositUsd` for a first deposit, `minimum.topUpUsd` for a later one), the forms a deposit and a withdrawal may take (`amountForms`), and the steps the owner's wallet will be asked for (`steps`). A portfolio whose status is not `live` may refuse a deposit: say so to the operator. No sign-in is needed.",
+        "The Smart Growth portfolios the Tempora API offers, read from the API now: each one's `id` (the value every other invest command takes as `product`), name, status, chain and deposit token, its minimums (`minimum.firstDepositUsd` for a first deposit, `minimum.topUpUsd` for a later one), the forms a deposit and a withdrawal may take (`amountForms`), the steps the owner's wallet will be asked for (`steps`), and the fee and terms an owner reads before depositing (`terms`): show those to the operator, word for word, before a first deposit. A portfolio whose status is not `live` may refuse a deposit: say so to the operator. No sign-in is needed.",
       inputSchema: {},
     },
     guarded(async () => {
@@ -143,6 +144,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
           minimum: p.minimum,
           amountForms: p.amountForms,
           steps: p.steps,
+          terms: portfolioTerms(p) ?? ["The fee and terms could not be read; a deposit is refused until they can."],
         })),
       });
     }),
@@ -175,7 +177,7 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
     {
       title: "Deposit USDT into a Smart Growth portfolio",
       description:
-        "Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in `invest products`. Answers with the request and its state: `completed` once the transfer has landed and been verified by the API. A request still settling is read again with `invest request`. Never repeat a deposit whose transfer was sent: read its request first." +
+        "Deposits USDT on BNB Chain from the connected wallet into its own smart account for a Smart Growth portfolio. A local page opens; the operator's own wallet signs in to the API if needed, signs the enrolment when this wallet has no account on the portfolio yet (a 32-byte code from the portfolio provider, which the page says cannot be read on its own), then sends the transfer. The page shows the portfolio's fee and terms before the first signature. Every step is checked before the wallet sees it: the transfer must be exactly the amount asked, on the USDT contract this command pins, to a smart account made for the connected wallet, with no value attached. Ask the operator for the amount; never suggest one. The portfolio's minimums are in `invest products`. Answers with the request and its state: `completed` once the transfer has landed and been verified by the API. A request still settling is read again with `invest request`. Never repeat a deposit whose transfer was sent: read its request first." +
         ` ${REPLACES_EARLIER}`,
       inputSchema: {
         product: productArg,
@@ -187,19 +189,20 @@ export function buildInvestCommands(deps: InvestDeps = {}): Record<string, Comma
       const out = await withWallet(
         `Invest: deposit into ${product}`,
         async (o, w, c) => {
-          await portfolio(c, product);
+          // On the page from the first signature on, the sign-in included.
+          w.showTerms(termsToDeposit(await portfolio(c, product)));
           const r = await call(o, w, c, (cl, token) => cl.deposits.prepare({ body: depositBody(product, raw) }, { ownerToken: token }));
           if (!r.ok) throw failure("The API did not start the deposit", r);
           // The account a transfer pays is tied to this owner right before the wallet is asked to send to it.
-          let enrolled = false;
           const prepare = async (q: Request, s: Request["steps"][number]) => {
             const p = prepareDeposit(q, s, raw, product);
-            if (p.ask.kind === "send") await assertMayReceive(o, getAddress(q.smartAccount as Address), { requestId: q.requestId, enrolled, read: deps.readAccount });
-            // The transfer is prepared only once the enrolment before it was signed and taken by the API.
-            else enrolled = true;
+            if (p.ask.kind === "send") await assertMayReceive(o, getAddress(q.smartAccount as Address), { requestId: q.requestId, read: deps.readAccount });
             return p;
           };
-          return drive(r.body, o, { check: (q) => checkDeposit(q, raw), prepare }, driveDeps(w, c));
+          const did: Did = { enrolled: false, transferAsked: false };
+          return drive(r.body, o, { check: (q) => checkDeposit(q, raw), prepare, did }, driveDeps(w, c)).catch((e: unknown) => {
+            throw did.enrolled ? afterEnrolment(e, did.transferAsked) : e;
+          });
         },
         settledText,
       );
