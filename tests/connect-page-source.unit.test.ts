@@ -298,6 +298,29 @@ describe("once the wallet has returned a hash", () => {
   });
 });
 
+describe("a step stopped before the wallet is asked", () => {
+  it("the confirm page never says to run the command again once an earlier step was sent", () => {
+    const main = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", "main.tsx"), "utf8");
+    const at = main.indexOf("const goBack = next > 0 ?");
+    const view = main.slice(at, main.indexOf("const cancel = async", at));
+    expect(at).toBeGreaterThan(0);
+    expect([...view.matchAll(/; \$\{goBack\}`/g)]).toHaveLength(2);
+    // The words stand only where no earlier step was sent: in `goBack`, and in the "not confirmed sent" text.
+    for (const m of view.matchAll(/run(?:ning)? the command again/g)) expect(view.slice(Math.max(0, m.index - 130), m.index)).toMatch(/next > 0 \?/);
+  });
+});
+
+describe("a page whose command has ended, or a plan already under way", () => {
+  it("never says to run the command again, or that nothing was sent", () => {
+    expect([...code.matchAll(/throw new Error\(GONE\)/g)]).toHaveLength(3);
+    expect(code).not.toMatch(/this page has expired; run/);
+    expect(code).not.toMatch(/Run the command again from your agent/);
+    const plan = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", "plan.tsx"), "utf8");
+    expect([...plan.matchAll(/Nothing has been sent\./g)]).toHaveLength(1);
+    expect(plan).toMatch(/legs\.some\(\(l\) => l\.txs\.length > 0 \|\| l\.status !== "pending"\) \? "[^"]*" : "Nothing has been sent\."/);
+  });
+});
+
 describe("declining in the wallet", () => {
   it("says only that this one was not sent, on every page: an earlier one may have been", () => {
     const branches = [...code.matchAll(/if \(rejected\(e\)\)(?: \{[^}]*\{[^}]*\}[^}]*\}|[^;]*;)/g)].map((m) => m[0]);

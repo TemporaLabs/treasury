@@ -16,6 +16,9 @@ export async function post(path: string, body: Record<string, unknown>): Promise
 
 export const reject = (reason: string, sent?: { hash?: string; index: number }) => post("/result", { rejected: true, reason, ...sent }).catch(() => undefined);
 
+/** The process behind this page has ended. A tab left open cannot know what was sent from another one, so it never says to run the command again. */
+export const GONE = "this page is no longer running; go back to your agent, and check your wallet's activity before anything is sent again";
+
 export const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e));
 
 export type Phase = { text: string; tone?: "ok" | "bad"; busy?: boolean; done?: boolean; retry?: boolean };

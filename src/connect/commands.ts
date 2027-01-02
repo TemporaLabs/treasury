@@ -1000,11 +1000,12 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     // The vaults the API lists now, for the EVM legs: what each is described from again, and what the page shows.
     const evmPending = plan.legs.some((l) => !isSolana(l) && l.status === "pending");
     const listed = plan.legs.some((l) => !isSolana(l)) ? await vaultProducts(deps.mcp ?? mcpClient()) : [];
+    const earlier = plan.legs.some((l) => l.status !== "pending");
     const legDigest = (l: PlanLeg) => (isSolana(l) ? legSolana(l, solSession!).digest : legVault(l, session!, listed).digest);
     for (const l of plan.legs.filter((x) => x.status === "pending")) {
       if (legDigest(l) !== l.digest) {
         const who = isSolana(l) ? solSession!.account : account;
-        throw new Error(`refused: leg ${l.leg} is not what the operator acknowledged for the connected account ${who} (the account, an amount or a share balance changed); make a new plan with \`connect plan --legs\``);
+        throw new Error(`refused: leg ${l.leg} is not what the operator acknowledged for the connected account ${who} (the account, an amount or a share balance changed); ${earlier ? "an earlier leg already ran, so make a new plan only for what is left," : "make a new plan"} with \`connect plan --legs\``);
       }
     }
 
@@ -1016,7 +1017,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       if (!r.ok) {
         const why = "thrown" in r ? (r.thrown instanceof Error ? r.thrown.message : String(r.thrown)) : apiFailure("The Tempora API sign-in did not complete", r).message;
         await api.pageOpen({ ok: false, reason: why });
-        throw new Error(`${why} (no page opened for the plan and nothing was sent)`);
+        throw new Error(`${why} (no page opened for the plan and nothing was sent${earlier ? " by this run; an earlier leg already ran, so do not start the plan again: \`connect plan --status\` lists what each leg did" : ""})`);
       }
       await api.pageOpen({ ok: true });
     }

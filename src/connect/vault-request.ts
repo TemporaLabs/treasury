@@ -132,8 +132,11 @@ const offered = (r: Request, s: Step): boolean => {
   const n = nextOf(r);
   return n.kind === "send" && n.stepId === s.stepId && s.state === "ready" && payloadOf(s)?.generation === n.generation;
 };
-/** Why the API offers nothing to send, from its `next`, in words; null for `send` and `wait`, which are not stops. */
-function nextStops(r: Request, read: string, again: string): string | null {
+/**
+ * Why the API offers nothing to send, from its `next`, in words; null for `send` and `wait`, which are not stops. Once a
+ * step was sent (`sent`), the API's own reason is left out: beside a sent transaction it could be read as leave to send again.
+ */
+function nextStops(r: Request, read: string, again: string, sent: boolean): string | null {
   const n = nextOf(r);
   switch (n.kind) {
     case "send":
@@ -144,7 +147,7 @@ function nextStops(r: Request, read: string, again: string): string | null {
     case "hand_back":
       return `the API asks for the hash of step ${String(n.stepId)}: it may already have been sent. Do not send it again; read the request with ${read}`;
     case "failed":
-      return `request ${r.requestId} failed${typeof n.reason === "string" ? `: ${n.reason}` : ""}; read it with ${read}`;
+      return `request ${r.requestId} failed${!sent && typeof n.reason === "string" ? `: ${n.reason}` : ""}; read it with ${read}`;
     case "cancelled":
       return `request ${r.requestId} was cancelled${n.sent === true ? " after a step was sent" : ""}; read it with ${read}`;
     case "expired":
@@ -212,7 +215,7 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
   const again = `run the command again`;
   // The API decides when the first step may be sent: wait while it says wait, and stop on anything but a send.
   for (;;) {
-    const stops = nextStops(request, read, again);
+    const stops = nextStops(request, read, again, false);
     if (stops) {
       await cancel();
       throw new Error(`${stops}. Nothing was sent`);
@@ -300,8 +303,8 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
   };
 
   const verdictOf = (s: Step): Verdict => {
-    const v = (s as { verification?: { alsoMoved?: { to: string; amountRaw: string }[]; message?: string } }).verification;
-    if (FAILED[s.state]) return { verified: FAILED[s.state]!, detail: v?.message ?? `the API reads this step as ${s.state}` };
+    const v = (s as { verification?: { alsoMoved?: { to: string; amountRaw: string }[] } }).verification;
+    if (FAILED[s.state]) return { verified: FAILED[s.state]!, detail: `the API reads this step as ${s.state}; read the request with ${read}` };
     if (LANDED.includes(s.state)) return v?.alsoMoved?.length ? { verified: "extra_transfer", alsoMoved: v.alsoMoved, detail: "the wallet moved more than this call in the same transaction" } : { verified: "matched" };
     return { verified: "unverified", detail: `the API reads this step as ${s.state}; read the request with ${read}` };
   };
@@ -385,7 +388,7 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
           return { ok: true, kind: "finished", reply: { finished: true, verdict: v } };
         }
         // The API decides what comes next: the next step to send, a wait, or a stop.
-        const stops = nextStops(request, read, `first check on ${CHAIN_INFO[leg.chainId].name} what transaction ${hash} did; only then start a new ${leg.action}`);
+        const stops = nextStops(request, read, `first check on ${CHAIN_INFO[leg.chainId].name} what transaction ${hash} did; only then start a new ${leg.action}`, true);
         if (stops) return stop(stops, v.verified === "unverified" ? undefined : v);
         const n = nextOf(request);
         const nextReady = request.steps.find((x, j) => j > index && offered(request, x) && !sent.has(x.stepId));

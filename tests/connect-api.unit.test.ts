@@ -282,6 +282,22 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     }
   });
 
+  it("a request that cannot be read after a send is recorded gives the API's code only, names the transaction, and says not to send it again", async () => {
+    let reads = 0;
+    const refused = { ok: false, status: 429, error: { code: "rate_limited", message: "Too many calls. Try again shortly.", outcome: "refused" }, retryAfter: 5, traceId: "t1" };
+    const mcp = asDotted<McpClient>(new Proxy(api.flat, { get: (t, n: string) => (n === "status" ? async () => (reads++, refused) : (t as any)[n]) }));
+    api.bend = (r, event) => (event === "submit" ? Object.assign(r, { state: "processing", next: { kind: "wait" } }) : r);
+    const first = await cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "1" }, deps({ mcp }));
+    const run = cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "1", ack: first["ack"] }, deps({ mcp }));
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    for (const said of [String(reply["reason"]), String((await run)["reason"])]) {
+      expect(said).toContain(`request req_1 could not be read (rate_limited, trace t1); transaction ${H(1)} was recorded. Do not send it again`);
+      expect(said).not.toMatch(/try again|trying again|run the command again/i);
+    }
+    expect(reads).toBe(1);
+  });
+
   it("a request that runs out after a step was sent says to check that transaction before starting a new deposit", async () => {
     api.bend = (r, event) => (event === "start" ? r : Object.assign(r, { state: "requires_action", next: { kind: "expired" } }));
     const run = acknowledged("connect_deposit", { amount_usdc: "1" });
@@ -309,6 +325,21 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
 });
 
 describe("connect plan: each EVM leg is one API request, driven in order on one page", () => {
+  const SAID = "The deposit failed on chain. Nothing was moved. You may send again in a new request.";
+  it.each<[string, NonNullable<StandIn["bend"]>, RegExp]>([
+    ["the step", (r) => Object.assign(r, { steps: r.steps.map((s, i) => (i === 0 ? { ...s, state: "reverted", verification: { hash: H(1), message: SAID } } : s)) }), /is reverted: the API reads this step as reverted; read the request with/],
+    ["the request", (r) => Object.assign(r, { next: { kind: "failed", reason: SAID } }), /request req_1 failed; read it with/],
+  ])("a failure the API reads after a send is told in this client's own words, never with the API's sentence about sending again: %s", async (_n, bend, own) => {
+    api.bend = (r, event) => (event === "submit" ? bend(r, event) : r);
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    const out = await run;
+    expect(out["status"]).toBe("stopped");
+    expect(String(out["reason"])).toMatch(own);
+    expect(JSON.stringify([reply, out])).not.toMatch(/send again/);
+  });
+
   it("a recorded leg that pays an account other than the connected one is refused before any page opens", async () => {
     const legs = `deposit ${vault.symbol} 1`;
     const first = await cmd("connect_plan", { legs });

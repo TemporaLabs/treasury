@@ -53,7 +53,7 @@ export function issueAckForDigest(digest: string, now: Date): PendingAck {
 /** Throws unless `code` names `pending`, it is unexpired, and it was issued for exactly this digest (a vault leg's or a Solana intent's). */
 export function checkAckDigest(code: string, pending: PendingAck | undefined, digest: string, now: Date): void {
   const again = "run the same command without --ack, post its `acknowledgement` to the operator, and wait for their yes";
-  if (!pending) throw new Error(`refused: no acknowledgement is pending; ${again}`);
+  if (!pending) throw new Error(`refused: no acknowledgement is pending; if an earlier run used this code, check the wallet's activity for what it sent first. Otherwise ${again}`);
   if (code.trim().toLowerCase() !== pending.code) throw new Error(`refused: --ack ${code} is not the pending acknowledgement's code; ${again}`);
   const expires = Date.parse(pending.expiresAtIso);
   // A missing or unreadable expiry counts as expired, never as no expiry.
@@ -252,7 +252,7 @@ export function checkPlanLeg(code: string, leg: number, plan: PendingPlan | unde
     throw new Error(
       ended.status === "running"
         ? `refused: leg ${ended.leg} is still running, or its run never finished; no later leg runs until it has completed`
-        : `refused: the plan ended at leg ${ended.leg} (${ended.status}), so no later leg runs; ${again}`,
+        : `refused: the plan ended at leg ${ended.leg} (${ended.status}), so no later leg runs; check what it sent (\`connect plan --status\`) before you ${again}`,
     );
   }
   if (plan.legs[i]!.status !== "pending") throw new Error(`refused: leg ${leg} has already run (${plan.legs[i]!.status})`);
