@@ -958,7 +958,7 @@ var version3;
 var init_version2 = __esm({
   "node_modules/viem/_esm/errors/version.js"() {
     "use strict";
-    version3 = "2.58.15";
+    version3 = "2.58.16";
   }
 });
 
@@ -2197,8 +2197,11 @@ function normalizeSignature(signature) {
     const char = signature[i];
     if (char === "(" || char === ")" || char === ",")
       active = true;
-    if (char === "(")
+    if (char === "(") {
+      if (level === 0)
+        result = result.trimEnd();
       level++;
+    }
     if (char === ")")
       level--;
     if (!active)
@@ -2542,6 +2545,8 @@ function encode3(compiled, value) {
     return zeros.slice(hex3.length) + hex3;
   }
   if (kind === "string") {
+    if (typeof value !== "string")
+      throw new BaseError2(`Invalid string value (type: ${typeof value}). Expected: \`string\`.`);
     const data = stringToHex(value).slice(2);
     const remainder = data.length % 64;
     return word(data.length / 2) + data + (remainder ? zeros.slice(remainder) : "");
@@ -2587,6 +2592,11 @@ function encodeArrayValue(compiled, value) {
 function encodeTupleValue(compiled, value) {
   const components = compiled.components;
   const isArray = Array.isArray(value);
+  if (isArray && value.length !== components.length)
+    throw new AbiEncodingLengthMismatchError({
+      expectedLength: components.length,
+      givenLength: value.length
+    });
   const parts = new Array(components.length);
   for (let i = 0; i < components.length; i++) {
     const component = components[i];
@@ -2782,13 +2792,13 @@ var init_selectorIndex = __esm({
 });
 
 // node_modules/viem/_esm/utils/abi/getAbiItem.js
-function getAbiItem(parameters) {
+function getAbiItemInternal(parameters, type) {
   const { abi, args = [], name } = parameters;
   const isSelector = isHex(name, { strict: false });
   const selector = isSelector ? name.toLowerCase() : void 0;
   const abiItems = (() => {
     if (!selector)
-      return abi.filter((abiItem) => "name" in abiItem && abiItem.name === name);
+      return abi.filter((abiItem) => "name" in abiItem && abiItem.name === name && (!type || abiItem.type === type));
     const index2 = getSelectorIndex(abi, itemsCache, toSelector);
     if (!index2)
       return abi.filter((abiItem) => toSelector(abiItem) === selector);
@@ -2976,7 +2986,7 @@ function encodeEventTopics(parameters) {
   const { abi, eventName, args } = parameters;
   let abiItem = abi[0];
   if (eventName) {
-    const item = getAbiItem({ abi, name: eventName });
+    const item = getAbiItemInternal({ abi, name: eventName }, "event");
     if (!item)
       throw new AbiEventNotFoundError(eventName, { docsPath });
     abiItem = item;
@@ -3100,11 +3110,11 @@ function prepareEncodeFunctionData(parameters) {
   const { abi, args, functionName } = parameters;
   let abiItem = abi[0];
   if (functionName) {
-    const item = getAbiItem({
+    const item = getAbiItemInternal({
       abi,
       args,
       name: functionName
-    });
+    }, "function");
     if (!item)
       throw new AbiFunctionNotFoundError(functionName, { docsPath: docsPath2 });
     abiItem = item;
@@ -4236,7 +4246,7 @@ ${prettyStateOverride(stateOverride)}`;
       functionName;
       sender;
       constructor(cause, { abi, args, contractAddress, docsPath: docsPath8, functionName, sender }) {
-        const abiItem = getAbiItem({ abi, args, name: functionName });
+        const abiItem = getAbiItemInternal({ abi, args, name: functionName }, "function");
         const formattedArgs = abiItem ? formatAbiItemWithArgs({
           abiItem,
           args,
@@ -7921,9 +7931,19 @@ function formatAuthorizationList(authorizationList) {
     s: authorization.s ? numberToHex(BigInt(authorization.s)) : authorization.s,
     chainId: numberToHex(authorization.chainId),
     nonce: numberToHex(authorization.nonce),
-    ...typeof authorization.yParity !== "undefined" ? { yParity: numberToHex(authorization.yParity) } : {},
-    ...typeof authorization.v !== "undefined" && typeof authorization.yParity === "undefined" ? { v: numberToHex(authorization.v) } : {}
+    ...typeof authorization.yParity !== "undefined" || typeof authorization.v !== "undefined" ? {
+      yParity: numberToHex(authorization.yParity ?? vToYParity(authorization.v))
+    } : {}
   }));
+}
+function vToYParity(v) {
+  if (v === 0n || v === 1n)
+    return v;
+  if (v === 27n || v === 28n)
+    return v - 27n;
+  if (v >= 35n)
+    return (v + 1n) % 2n;
+  throw new Error("Invalid `v` or `yParity` value");
 }
 var rpcTransactionType;
 var init_transactionRequest = __esm({
@@ -8898,7 +8918,8 @@ async function fillTransaction(client, parameters) {
     });
   })();
   assertRequest(parameters);
-  const chainFormat = chain?.formatters?.transactionRequest?.format;
+  const formatters2 = chain?.formatters || client.chain?.formatters;
+  const chainFormat = formatters2?.transactionRequest?.format;
   const format2 = chainFormat || formatTransactionRequest;
   const request = format2({
     // Pick out extra data that might exist on the chain's transaction request type.
@@ -8924,7 +8945,7 @@ async function fillTransaction(client, parameters) {
       method: "eth_fillTransaction",
       params: [request]
     });
-    const format3 = chain?.formatters?.transaction?.format || formatTransaction;
+    const format3 = formatters2?.transaction?.format || formatTransaction;
     const transaction = format3(response3.tx);
     delete transaction.blockHash;
     delete transaction.blockNumber;
@@ -9053,233 +9074,249 @@ async function prepareTransactionRequest(client, args) {
     account = sender ? parseAccount(sender) : void 0;
   }
   let consumedNonce;
+  let nonceManagerParameters;
   if (parameters.includes("nonce") && typeof nonce === "undefined" && account && nonceManager) {
     const chainId2 = await getChainId2();
+    const address3 = account.address;
+    nonceManagerParameters = { address: address3, chainId: chainId2 };
     consumedNonce = nonceManager.consume({
-      address: account.address,
+      address: address3,
       chainId: chainId2,
       client
+    }).then((consumed) => {
+      nonceManagerParameters = { address: address3, chainId: chainId2, nonce: consumed };
+      return consumed;
     });
     consumedNonce.catch(() => {
     });
   }
-  const attemptFill = (() => {
-    if ((parameters.includes("blobVersionedHashes") || parameters.includes("sidecars")) && request.kzg && request.blobs)
-      return false;
-    if (parameters.length > 0 && "feePayer" in request && request.feePayer && !("feePayerSignature" in request && request.feePayerSignature))
-      return true;
-    if (supportsFillTransaction.get(client.uid) === false)
-      return false;
-    const shouldAttempt = ["fees", "gas"].some((parameter) => parameters.includes(parameter));
-    if (!shouldAttempt)
-      return false;
-    if (parameters.includes("chainId") && typeof request.chainId !== "number")
-      return true;
-    if (parameters.includes("nonce") && typeof nonce !== "number" && !consumedNonce)
-      return true;
-    if (parameters.includes("fees") && typeof request.gasPrice !== "bigint" && (typeof request.maxFeePerGas !== "bigint" || typeof request.maxPriorityFeePerGas !== "bigint"))
-      return true;
-    if (parameters.includes("gas") && typeof request.gas !== "bigint")
-      return true;
-    return false;
-  })();
-  if (consumedNonce && (attemptFill || prepareTransactionRequest2))
-    nonce = await consumedNonce;
-  let filledChainId;
-  const fill2 = (request2) => getAction(client, fillTransaction, "fillTransaction")({ ...request2, nonce }).then((result) => {
-    const { chainId: chainId2, from: from15, gas: gas2, gasPrice, nonce: nonce2, maxFeePerBlobGas, maxFeePerGas, maxPriorityFeePerGas, type: type2, ...rest } = result.transaction;
-    const feeToken = "feeToken" in rest ? rest.feeToken : void 0;
-    const hasFilledFeePayerSignature = "feePayerSignature" in rest && rest.feePayerSignature !== null && typeof rest.feePayerSignature !== "undefined";
-    const shouldUseFilledFeeToken = typeof feeToken !== "undefined" && feeToken !== null && (!("feeToken" in request2) || hasFilledFeePayerSignature);
-    supportsFillTransaction.set(client.uid, true);
-    filledChainId = chainId2;
-    const { feeToken: _feeToken, ...unsponsored } = request2;
-    return {
-      ...hasFilledFeePayerSignature ? unsponsored : request2,
-      ...from15 ? { from: from15 } : {},
-      ...type2 && !request2.type ? { type: type2 } : {},
-      ...typeof gas2 !== "undefined" ? { gas: gas2 } : {},
-      ...typeof gasPrice !== "undefined" ? { gasPrice } : {},
-      ...typeof nonce2 !== "undefined" ? { nonce: nonce2 } : {},
-      ...typeof maxFeePerBlobGas !== "undefined" && request2.type !== "legacy" && request2.type !== "eip2930" ? { maxFeePerBlobGas } : {},
-      ...typeof maxFeePerGas !== "undefined" && request2.type !== "legacy" && request2.type !== "eip2930" ? { maxFeePerGas } : {},
-      ...typeof maxPriorityFeePerGas !== "undefined" && request2.type !== "legacy" && request2.type !== "eip2930" ? { maxPriorityFeePerGas } : {},
-      ..."nonceKey" in rest && typeof rest.nonceKey !== "undefined" ? { nonceKey: rest.nonceKey } : {},
-      // Validity bounds are part of the fee-payer signing payload.
-      ..."validBefore" in rest && rest.validBefore !== null && typeof rest.validBefore !== "undefined" ? { validBefore: rest.validBefore } : {},
-      ..."validAfter" in rest && rest.validAfter !== null && typeof rest.validAfter !== "undefined" ? { validAfter: rest.validAfter } : {},
-      ..."keyAuthorization" in rest && typeof rest.keyAuthorization !== "undefined" && rest.keyAuthorization !== null && !("keyAuthorization" in request2) ? { keyAuthorization: rest.keyAuthorization } : {},
-      ..."feePayerSignature" in rest && typeof rest.feePayerSignature !== "undefined" && rest.feePayerSignature !== null ? { feePayerSignature: rest.feePayerSignature } : {},
-      ...shouldUseFilledFeeToken ? { feeToken } : {},
-      ...result.capabilities ? { _capabilities: result.capabilities } : {}
-    };
-  });
-  const recover = (e4, request2) => {
-    const error62 = e4;
-    if (error62.name !== "TransactionExecutionError")
-      return request2;
-    const nonceMismatch = error62.walk?.((error63) => error63 instanceof FeePayerNonceMismatchError);
-    if (nonceMismatch)
-      throw e4;
-    const executionReverted = error62.walk?.((e5) => {
-      const error63 = e5;
-      return error63.name === "ExecutionRevertedError";
-    });
-    if (executionReverted)
-      throw e4;
-    const unsupported = error62.walk?.((e5) => {
-      const error63 = e5;
-      return error63.name === "MethodNotFoundRpcError" || error63.name === "MethodNotSupportedRpcError" || error63.message?.includes("eth_fillTransaction is not available");
-    });
-    if (unsupported)
-      supportsFillTransaction.set(client.uid, false);
-    return request2;
-  };
-  const fillResult = attemptFill ? await fill2(request).catch(async (error62) => {
-    const retry = prepareTransactionRequest2?.fn && prepareTransactionRequest2.runAt?.includes("afterFillTransactionError") ? await prepareTransactionRequest2.fn({ ...request, chain }, { client, error: error62, phase: "afterFillTransactionError" }) : void 0;
-    if (!retry)
-      return recover(error62, request);
-    return fill2(retry).catch((error63) => recover(error63, retry));
-  }) : request;
-  nonce ??= fillResult.nonce;
-  request = {
-    ...fillResult,
-    ...account ? { from: account?.address } : {},
-    ...typeof nonce !== "undefined" ? { nonce } : {}
-  };
-  if (typeof filledChainId !== "undefined") {
-    request.chainId ??= chain?.id ?? filledChainId;
-    if (request.chainId !== filledChainId)
-      throw new ChainMismatchError({
-        chain: chain?.id === request.chainId ? chain : { id: request.chainId, name: "Unknown" },
-        currentChainId: filledChainId
-      });
-  }
-  const { blobs, gas, kzg, type } = request;
-  if (prepareTransactionRequest2?.fn && prepareTransactionRequest2.runAt?.includes("beforeFillParameters")) {
-    request = await prepareTransactionRequest2.fn({ ...request, chain }, {
-      client,
-      phase: "beforeFillParameters"
-    }) ?? request;
-  }
-  let block2;
-  function getBlock2() {
-    block2 ??= getAction(client, getBlock, "getBlock")({ blockTag: "latest" });
-    return block2;
-  }
-  const hasFeeHooks = Object.values(chain?.fees ?? {}).some((fee) => typeof fee === "function");
-  const noncePromise = typeof nonce === "undefined" && consumedNonce ? consumedNonce : parameters.includes("nonce") && typeof nonce === "undefined" && account && !nonceManager ? getAction(client, getTransactionCount, "getTransactionCount")({
-    address: account.address,
-    blockTag: "pending"
-  }) : void 0;
-  noncePromise?.catch(() => {
-  });
-  if (noncePromise && hasFeeHooks)
-    request.nonce = await noncePromise;
   try {
-    if ((parameters.includes("blobVersionedHashes") || parameters.includes("sidecars")) && blobs && kzg) {
-      const commitments = blobsToCommitments({ blobs, kzg });
-      if (parameters.includes("blobVersionedHashes")) {
-        const versionedHashes = commitmentsToVersionedHashes({
-          commitments,
-          to: "hex"
+    let getBlock3 = function() {
+      block2 ??= getAction(client, getBlock, "getBlock")({ blockTag: "latest" });
+      return block2;
+    };
+    var getBlock2 = getBlock3;
+    const attemptFill = (() => {
+      if ((parameters.includes("blobVersionedHashes") || parameters.includes("sidecars")) && request.kzg && request.blobs)
+        return false;
+      if (parameters.length > 0 && "feePayer" in request && request.feePayer && !("feePayerSignature" in request && request.feePayerSignature))
+        return true;
+      if (supportsFillTransaction.get(client.uid) === false)
+        return false;
+      const shouldAttempt = ["fees", "gas"].some((parameter) => parameters.includes(parameter));
+      if (!shouldAttempt)
+        return false;
+      if (parameters.includes("chainId") && typeof request.chainId !== "number")
+        return true;
+      if (parameters.includes("nonce") && typeof nonce !== "number" && !consumedNonce)
+        return true;
+      if (parameters.includes("fees") && typeof request.gasPrice !== "bigint" && (typeof request.maxFeePerGas !== "bigint" || typeof request.maxPriorityFeePerGas !== "bigint"))
+        return true;
+      if (parameters.includes("gas") && typeof request.gas !== "bigint")
+        return true;
+      return false;
+    })();
+    if (consumedNonce && (attemptFill || prepareTransactionRequest2))
+      nonce = await consumedNonce;
+    let filledChainId;
+    const fill2 = (request2) => getAction(client, fillTransaction, "fillTransaction")({ ...request2, nonce }).then((result) => {
+      const { chainId: chainId2, from: from15, gas: gas2, gasPrice, nonce: nonce2, maxFeePerBlobGas, maxFeePerGas, maxPriorityFeePerGas, type: type2, ...rest } = result.transaction;
+      const feeToken = "feeToken" in rest ? rest.feeToken : void 0;
+      const hasFilledFeePayerSignature = "feePayerSignature" in rest && rest.feePayerSignature !== null && typeof rest.feePayerSignature !== "undefined";
+      const shouldUseFilledFeeToken = typeof feeToken !== "undefined" && feeToken !== null && (!("feeToken" in request2) || hasFilledFeePayerSignature);
+      supportsFillTransaction.set(client.uid, true);
+      filledChainId = chainId2;
+      const { feeToken: _feeToken, ...unsponsored } = request2;
+      return {
+        ...hasFilledFeePayerSignature ? unsponsored : request2,
+        ...from15 ? { from: from15 } : {},
+        ...type2 && !request2.type ? { type: type2 } : {},
+        ...typeof gas2 !== "undefined" ? { gas: gas2 } : {},
+        ...typeof gasPrice !== "undefined" ? { gasPrice } : {},
+        ...typeof nonce2 !== "undefined" ? { nonce: nonce2 } : {},
+        ...typeof maxFeePerBlobGas !== "undefined" && request2.type !== "legacy" && request2.type !== "eip2930" ? { maxFeePerBlobGas } : {},
+        ...typeof maxFeePerGas !== "undefined" && request2.type !== "legacy" && request2.type !== "eip2930" ? { maxFeePerGas } : {},
+        ...typeof maxPriorityFeePerGas !== "undefined" && request2.type !== "legacy" && request2.type !== "eip2930" ? { maxPriorityFeePerGas } : {},
+        ..."nonceKey" in rest && typeof rest.nonceKey !== "undefined" ? { nonceKey: rest.nonceKey } : {},
+        // Validity bounds are part of the fee-payer signing payload.
+        ..."validBefore" in rest && rest.validBefore !== null && typeof rest.validBefore !== "undefined" ? { validBefore: rest.validBefore } : {},
+        ..."validAfter" in rest && rest.validAfter !== null && typeof rest.validAfter !== "undefined" ? { validAfter: rest.validAfter } : {},
+        ..."keyAuthorization" in rest && typeof rest.keyAuthorization !== "undefined" && rest.keyAuthorization !== null && !("keyAuthorization" in request2) ? { keyAuthorization: rest.keyAuthorization } : {},
+        ..."feePayerSignature" in rest && typeof rest.feePayerSignature !== "undefined" && rest.feePayerSignature !== null ? { feePayerSignature: rest.feePayerSignature } : {},
+        ...shouldUseFilledFeeToken ? { feeToken } : {},
+        ...result.capabilities ? { _capabilities: result.capabilities } : {}
+      };
+    });
+    const recover = (e4, request2) => {
+      const error62 = e4;
+      if (error62.name !== "TransactionExecutionError")
+        return request2;
+      const nonceMismatch = error62.walk?.((error63) => error63 instanceof FeePayerNonceMismatchError);
+      if (nonceMismatch)
+        throw e4;
+      const executionReverted = error62.walk?.((e5) => {
+        const error63 = e5;
+        return error63.name === "ExecutionRevertedError";
+      });
+      if (executionReverted)
+        throw e4;
+      const unsupported = error62.walk?.((e5) => {
+        const error63 = e5;
+        return error63.name === "MethodNotFoundRpcError" || error63.name === "MethodNotSupportedRpcError" || error63.message?.includes("eth_fillTransaction is not available");
+      });
+      if (unsupported)
+        supportsFillTransaction.set(client.uid, false);
+      return request2;
+    };
+    const fillResult = attemptFill ? await fill2(request).catch(async (error62) => {
+      const retry = prepareTransactionRequest2?.fn && prepareTransactionRequest2.runAt?.includes("afterFillTransactionError") ? await prepareTransactionRequest2.fn({ ...request, chain }, { client, error: error62, phase: "afterFillTransactionError" }) : void 0;
+      if (!retry)
+        return recover(error62, request);
+      return fill2(retry).catch((error63) => recover(error63, retry));
+    }) : request;
+    nonce ??= fillResult.nonce;
+    request = {
+      ...fillResult,
+      ...account ? { from: account?.address } : {},
+      ...typeof nonce !== "undefined" ? { nonce } : {}
+    };
+    if (typeof filledChainId !== "undefined") {
+      request.chainId ??= chain?.id ?? filledChainId;
+      if (request.chainId !== filledChainId)
+        throw new ChainMismatchError({
+          chain: chain?.id === request.chainId ? chain : { id: request.chainId, name: "Unknown" },
+          currentChainId: filledChainId
         });
-        request.blobVersionedHashes = versionedHashes;
-      }
-      if (parameters.includes("sidecars")) {
-        const proofs = blobsToProofs({ blobs, commitments, kzg });
-        const sidecars = toBlobSidecars({
-          blobs,
-          commitments,
-          proofs,
-          to: "hex"
-        });
-        request.sidecars = sidecars;
-      }
     }
-    if (parameters.includes("chainId"))
-      request.chainId = await getChainId2();
-    let priorityFeePromise;
-    if ((parameters.includes("fees") || parameters.includes("type")) && typeof type === "undefined") {
-      try {
-        request.type = getTransactionType(request);
-      } catch {
-        let isEip1559Network = eip1559NetworkCache.get(client.uid);
-        if (typeof isEip1559Network === "undefined") {
-          if (parameters.includes("fees") && !hasFeeHooks) {
-            priorityFeePromise = internal_estimateMaxPriorityFeePerGas(client, {
-              block: getBlock2(),
-              chain,
-              request
-            });
-            priorityFeePromise.catch(() => {
-            });
+    const { blobs, gas, kzg, type } = request;
+    if (prepareTransactionRequest2?.fn && prepareTransactionRequest2.runAt?.includes("beforeFillParameters")) {
+      request = await prepareTransactionRequest2.fn({ ...request, chain }, {
+        client,
+        phase: "beforeFillParameters"
+      }) ?? request;
+    }
+    let block2;
+    const hasFeeHooks = Object.values(chain?.fees ?? {}).some((fee) => typeof fee === "function");
+    const noncePromise = typeof nonce === "undefined" && consumedNonce ? consumedNonce : parameters.includes("nonce") && typeof nonce === "undefined" && account && !nonceManager ? getAction(client, getTransactionCount, "getTransactionCount")({
+      address: account.address,
+      blockTag: "pending"
+    }) : void 0;
+    noncePromise?.catch(() => {
+    });
+    if (noncePromise && hasFeeHooks)
+      request.nonce = await noncePromise;
+    try {
+      if ((parameters.includes("blobVersionedHashes") || parameters.includes("sidecars")) && blobs && kzg) {
+        const commitments = blobsToCommitments({ blobs, kzg });
+        if (parameters.includes("blobVersionedHashes")) {
+          const versionedHashes = commitmentsToVersionedHashes({
+            commitments,
+            to: "hex"
+          });
+          request.blobVersionedHashes = versionedHashes;
+        }
+        if (parameters.includes("sidecars")) {
+          const proofs = blobsToProofs({ blobs, commitments, kzg });
+          const sidecars = toBlobSidecars({
+            blobs,
+            commitments,
+            proofs,
+            to: "hex"
+          });
+          request.sidecars = sidecars;
+        }
+      }
+      if (parameters.includes("chainId"))
+        request.chainId = await getChainId2();
+      let priorityFeePromise;
+      if ((parameters.includes("fees") || parameters.includes("type")) && typeof type === "undefined") {
+        try {
+          request.type = getTransactionType(request);
+        } catch {
+          let isEip1559Network = eip1559NetworkCache.get(client.uid);
+          if (typeof isEip1559Network === "undefined") {
+            if (parameters.includes("fees") && !hasFeeHooks) {
+              priorityFeePromise = internal_estimateMaxPriorityFeePerGas(client, {
+                block: getBlock3(),
+                chain,
+                request
+              });
+              priorityFeePromise.catch(() => {
+              });
+            }
+            const block3 = await getBlock3();
+            isEip1559Network = typeof block3?.baseFeePerGas === "bigint";
+            eip1559NetworkCache.set(client.uid, isEip1559Network);
           }
-          const block3 = await getBlock2();
-          isEip1559Network = typeof block3?.baseFeePerGas === "bigint";
-          eip1559NetworkCache.set(client.uid, isEip1559Network);
+          request.type = isEip1559Network ? "eip1559" : "legacy";
         }
-        request.type = isEip1559Network ? "eip1559" : "legacy";
       }
-    }
-    if (parameters.includes("fees")) {
-      if (request.type !== "legacy" && request.type !== "eip2930") {
-        if (typeof request.maxFeePerGas === "undefined" || typeof request.maxPriorityFeePerGas === "undefined") {
-          const [block3, priorityFee] = await Promise.all([
-            getBlock2(),
-            hasFeeHooks || typeof request.maxPriorityFeePerGas === "bigint" ? void 0 : priorityFeePromise ?? internal_estimateMaxPriorityFeePerGas(client, {
-              block: getBlock2(),
+      if (parameters.includes("fees")) {
+        if (request.type !== "legacy" && request.type !== "eip2930") {
+          if (typeof request.maxFeePerGas === "undefined" || typeof request.maxPriorityFeePerGas === "undefined") {
+            const [block3, priorityFee] = await Promise.all([
+              getBlock3(),
+              hasFeeHooks || typeof request.maxPriorityFeePerGas === "bigint" ? void 0 : priorityFeePromise ?? internal_estimateMaxPriorityFeePerGas(client, {
+                block: getBlock3(),
+                chain,
+                request
+              })
+            ]);
+            const { maxFeePerGas, maxPriorityFeePerGas } = await internal_estimateFeesPerGas(client, {
+              block: block3,
               chain,
-              request
-            })
-          ]);
-          const { maxFeePerGas, maxPriorityFeePerGas } = await internal_estimateFeesPerGas(client, {
-            block: block3,
-            chain,
-            request: typeof priorityFee === "bigint" ? { ...request, maxPriorityFeePerGas: priorityFee } : request
-          });
-          if (typeof request.maxPriorityFeePerGas === "undefined" && typeof request.maxFeePerGas === "bigint" && request.maxFeePerGas < maxPriorityFeePerGas)
-            throw new MaxFeePerGasTooLowError({
-              maxPriorityFeePerGas
+              request: typeof priorityFee === "bigint" ? { ...request, maxPriorityFeePerGas: priorityFee } : request
             });
-          request.maxPriorityFeePerGas = maxPriorityFeePerGas;
-          request.maxFeePerGas = maxFeePerGas;
-        }
-      } else {
-        if (typeof request.maxFeePerGas !== "undefined" || typeof request.maxPriorityFeePerGas !== "undefined")
-          throw new Eip1559FeesNotSupportedError();
-        if (typeof request.gasPrice === "undefined") {
-          const { gasPrice: gasPrice_ } = await internal_estimateFeesPerGas(client, {
-            // Only chain fee hooks read the block for legacy fees.
-            block: hasFeeHooks ? await getBlock2() : void 0,
-            chain,
-            request,
-            type: "legacy"
-          });
-          request.gasPrice = gasPrice_;
+            if (typeof request.maxPriorityFeePerGas === "undefined" && typeof request.maxFeePerGas === "bigint" && request.maxFeePerGas < maxPriorityFeePerGas)
+              throw new MaxFeePerGasTooLowError({
+                maxPriorityFeePerGas
+              });
+            request.maxPriorityFeePerGas = maxPriorityFeePerGas;
+            request.maxFeePerGas = maxFeePerGas;
+          }
+        } else {
+          if (typeof request.maxFeePerGas !== "undefined" || typeof request.maxPriorityFeePerGas !== "undefined")
+            throw new Eip1559FeesNotSupportedError();
+          if (typeof request.gasPrice === "undefined") {
+            const { gasPrice: gasPrice_ } = await internal_estimateFeesPerGas(client, {
+              // Only chain fee hooks read the block for legacy fees.
+              block: hasFeeHooks ? await getBlock3() : void 0,
+              chain,
+              request,
+              type: "legacy"
+            });
+            request.gasPrice = gasPrice_;
+          }
         }
       }
+    } catch (error62) {
+      await noncePromise;
+      throw error62;
     }
+    if (noncePromise)
+      request.nonce = await noncePromise;
+    if (parameters.includes("gas") && typeof gas === "undefined")
+      request.gas = await getAction(client, estimateGas, "estimateGas")({
+        ...request,
+        account,
+        prepare: account?.type === "local" ? [] : ["blobVersionedHashes"]
+      });
+    if (prepareTransactionRequest2?.fn && prepareTransactionRequest2.runAt?.includes("afterFillParameters"))
+      request = await prepareTransactionRequest2.fn({ ...request, chain }, {
+        client,
+        phase: "afterFillParameters"
+      }) ?? request;
+    assertRequest(request);
+    delete request.parameters;
+    return request;
   } catch (error62) {
-    await noncePromise;
+    if (nonceManager && nonceManagerParameters) {
+      await consumedNonce?.catch(() => {
+      });
+      nonceManager.reset(nonceManagerParameters);
+    }
     throw error62;
   }
-  if (noncePromise)
-    request.nonce = await noncePromise;
-  if (parameters.includes("gas") && typeof gas === "undefined")
-    request.gas = await getAction(client, estimateGas, "estimateGas")({
-      ...request,
-      account,
-      prepare: account?.type === "local" ? [] : ["blobVersionedHashes"]
-    });
-  if (prepareTransactionRequest2?.fn && prepareTransactionRequest2.runAt?.includes("afterFillParameters"))
-    request = await prepareTransactionRequest2.fn({ ...request, chain }, {
-      client,
-      phase: "afterFillParameters"
-    }) ?? request;
-  assertRequest(request);
-  delete request.parameters;
-  return request;
 }
 var defaultParameters, supportsFillTransaction;
 var init_prepareTransactionRequest = __esm({
@@ -9351,7 +9388,9 @@ async function estimateGas(client, args) {
     const block2 = blockNumberHex || blockTag;
     const rpcStateOverride = serializeStateOverride(stateOverride);
     assertRequest(args);
-    const chainFormat = client.chain?.formatters?.transactionRequest?.format;
+    const { chain } = args;
+    const formatters2 = chain?.formatters || client.chain?.formatters;
+    const chainFormat = formatters2?.transactionRequest?.format;
     const format2 = chainFormat || formatTransactionRequest;
     const request = format2({
       // Pick out extra data that might exist on the chain's transaction request type.
@@ -9605,7 +9644,6 @@ function decodeMatchedEventLog({ argTopics, data, plan, strict }) {
   const { abiItem, indexedInputs, isUnnamed, nonIndexedInputs } = plan;
   const { name, inputs } = abiItem;
   const args = isUnnamed ? [] : {};
-  const missingIndexedInputs = [];
   for (let i = 0; i < indexedInputs.length; i++) {
     const [param, argIndex, kind] = indexedInputs[i];
     const topic = argTopics[i];
@@ -9615,30 +9653,25 @@ function decodeMatchedEventLog({ argTopics, data, plan, strict }) {
           abiItem,
           param
         });
-      missingIndexedInputs.push([param, argIndex]);
       continue;
     }
     args[isUnnamed ? argIndex : param.name || argIndex] = decodeTopic(param, kind, topic);
   }
-  const inputsToDecode = strict ? nonIndexedInputs : [...missingIndexedInputs.map(([param]) => param), ...nonIndexedInputs];
+  let indexed = 0;
+  const inputsToDecode = strict ? nonIndexedInputs : inputs.filter((x) => !x.indexed || ++indexed > argTopics.length);
   if (inputsToDecode.length > 0) {
     if (data && data !== "0x") {
       try {
         const decodedData = decodeAbiParameters(inputsToDecode, data);
         if (decodedData) {
           let dataIndex = 0;
-          if (!strict) {
-            for (const [param, argIndex] of missingIndexedInputs) {
-              args[isUnnamed ? argIndex : param.name || argIndex] = decodedData[dataIndex++];
-            }
-          }
           if (isUnnamed) {
             for (let i = 0; i < inputs.length; i++)
               if (args[i] === void 0 && dataIndex < decodedData.length)
                 args[i] = decodedData[dataIndex++];
           } else
-            for (let i = 0; i < nonIndexedInputs.length; i++)
-              args[nonIndexedInputs[i].name] = decodedData[dataIndex++];
+            for (const { name: name2 } of inputsToDecode)
+              args[name2] = decodedData[dataIndex++];
         }
       } catch (err) {
         if (strict) {
@@ -9881,15 +9914,16 @@ function includesArgs(parameters) {
       return value_.some((value2) => isEqual2(input2, value2, args[index2]));
     });
   }
-  if (typeof args === "object" && !Array.isArray(args) && typeof matchArgs === "object" && !Array.isArray(matchArgs))
+  if (typeof matchArgs === "object" && !Array.isArray(matchArgs))
     return Object.entries(matchArgs).every(([key, value]) => {
       if (value === null || value === void 0)
         return true;
-      const input2 = inputs.find((input3) => input3.name === key);
+      const index2 = key ? inputs.findIndex((input3) => input3.name === key) : -1;
+      const input2 = inputs[index2];
       if (!input2)
         return false;
       const value_ = toAlternatives(input2, value);
-      return value_.some((value2) => isEqual2(input2, value2, args[key]));
+      return value_.some((value2) => isEqual2(input2, value2, Array.isArray(args) ? args[index2] : args[key]));
     });
   return false;
 }
@@ -10092,7 +10126,11 @@ var init_getLogs = __esm({
 // node_modules/viem/_esm/actions/public/getContractEvents.js
 async function getContractEvents(client, parameters) {
   const { abi, address: address3, args, blockHash, eventName, fromBlock, toBlock, strict } = parameters;
-  const event = eventName ? getAbiItem({ abi, name: eventName }) : void 0;
+  const event = eventName ? getAbiItemInternal({ abi, name: eventName }, "event") : void 0;
+  if (eventName && !event)
+    throw new AbiEventNotFoundError(eventName, {
+      docsPath: "/docs/contract/getContractEvents"
+    });
   const events = event?.anonymous ? [event] : abi.filter((x) => x.type === "event" && (!eventName || x.name === eventName));
   return getAction(client, getLogs, "getLogs")({
     address: address3,
@@ -10108,6 +10146,7 @@ async function getContractEvents(client, parameters) {
 var init_getContractEvents = __esm({
   "node_modules/viem/_esm/actions/public/getContractEvents.js"() {
     "use strict";
+    init_abi();
     init_getAbiItem();
     init_getAction();
     init_getLogs();
@@ -10119,7 +10158,7 @@ function decodeFunctionResult(parameters) {
   const { abi, args, functionName, data } = parameters;
   let abiItem = abi[0];
   if (functionName) {
-    const item = getAbiItem({ abi, args, name: functionName });
+    const item = getAbiItemInternal({ abi, args, name: functionName }, "function");
     if (!item)
       throw new AbiFunctionNotFoundError(functionName, { docsPath: docsPath4 });
     abiItem = item;
@@ -11802,7 +11841,7 @@ function encodeErrorResult(parameters) {
   const { abi, errorName, args } = parameters;
   let abiItem = abi[0];
   if (errorName) {
-    const item = getAbiItem({ abi, args, name: errorName });
+    const item = getAbiItemInternal({ abi, args, name: errorName }, "error");
     if (!item)
       throw new AbiErrorNotFoundError(errorName, { docsPath: docsPath6 });
     abiItem = item;
@@ -11838,7 +11877,7 @@ function encodeFunctionResult(parameters) {
   const { abi, functionName, result } = parameters;
   let abiItem = abi[0];
   if (functionName) {
-    const item = getAbiItem({ abi, name: functionName });
+    const item = getAbiItemInternal({ abi, name: functionName }, "function");
     if (!item)
       throw new AbiFunctionNotFoundError(functionName, { docsPath: docsPath7 });
     abiItem = item;
@@ -11851,7 +11890,7 @@ function encodeFunctionResult(parameters) {
     if (abiItem.outputs.length === 0)
       return [];
     if (abiItem.outputs.length === 1)
-      return [result];
+      return result === void 0 ? [] : [result];
     if (Array.isArray(result))
       return result;
     throw new InvalidArrayError(result);
@@ -12097,7 +12136,7 @@ __export(ccip_exports, {
   offchainLookupAbiItem: () => offchainLookupAbiItem,
   offchainLookupSignature: () => offchainLookupSignature
 });
-async function offchainLookup(client, { blockHash, blockNumber, blockTag, budget = createCcipReadBudget(), data, depth = 0, requestOptions, requireCanonical, to }) {
+async function offchainLookup(client, { budget = createCcipReadBudget(), data, depth = 0, requestOptions, to, ...rest }) {
   const { args } = decodeErrorResult({
     data,
     abi: [offchainLookupAbiItem]
@@ -12146,12 +12185,9 @@ async function offchainLookup(client, { blockHash, blockNumber, blockTag, budget
     ]);
     try {
       const { data: data_ } = await call({ ...client, ccipRead: false }, {
-        blockHash,
-        blockNumber,
-        blockTag,
+        ...rest,
         data: callbackData,
         requestOptions,
-        requireCanonical,
         to
       });
       return data_;
@@ -12160,14 +12196,11 @@ async function offchainLookup(client, { blockHash, blockNumber, blockTag, budget
       if (revertData?.slice(0, 10) !== offchainLookupSignature)
         throw err;
       return await offchainLookup(client, {
-        blockHash,
-        blockNumber,
-        blockTag,
+        ...rest,
         budget,
         data: revertData,
         depth: depth + 1,
         requestOptions,
-        requireCanonical,
         to
       });
     }
@@ -12380,7 +12413,9 @@ async function call(client, args) {
     });
     const rpcBlockOverrides = blockOverrides ? toRpc2(blockOverrides) : void 0;
     const rpcStateOverride = serializeStateOverride(stateOverride);
-    const chainFormat = client.chain?.formatters?.transactionRequest?.format;
+    const { chain } = args;
+    const formatters2 = chain?.formatters || client.chain?.formatters;
+    const chainFormat = formatters2?.transactionRequest?.format;
     const format2 = chainFormat || formatTransactionRequest;
     const request = format2({
       // Pick out extra data that might exist on the chain's transaction request type.
@@ -12453,13 +12488,20 @@ async function call(client, args) {
     if (client.ccipRead !== false && data2?.slice(0, 10) === offchainLookupSignature2 && to)
       return {
         data: await offchainLookup2(client, {
+          account: account_,
+          authorizationList,
+          batch,
           blockHash,
           blockNumber,
           blockTag,
-          data: data2,
-          requestOptions,
           requireCanonical,
-          to
+          blockOverrides,
+          data: data2,
+          factory,
+          factoryData,
+          requestOptions,
+          to,
+          stateOverride
         })
       };
     if (deploylessCall && data2?.slice(0, 10) === "0x101bb98d")
@@ -12985,6 +13027,7 @@ function watchContractEvent(client, parameters) {
     const strict = strict_ ?? false;
     const observerId = stringify2([
       "watchContractEvent",
+      abi,
       address3,
       args,
       batch,
@@ -13032,11 +13075,13 @@ function watchContractEvent(client, parameters) {
               fromBlock: previousBlockNumber === void 0 ? void 0 : previousBlockNumber + 1n
             });
             previousBlockNumber = blockNumber;
+            if (!active)
+              await getAction(client, uninstallFilter, "uninstallFilter")({ filter });
           } catch {
             filter = void 0;
           }
           initialized = true;
-          if (filter)
+          if (filter || !active)
             return;
         }
         try {
@@ -13087,6 +13132,7 @@ function watchContractEvent(client, parameters) {
     const strict = strict_ ?? false;
     const observerId = stringify2([
       "watchContractEvent",
+      abi,
       address3,
       args,
       batch,
@@ -13282,6 +13328,8 @@ function formatTransactionReceipt(transactionReceipt, _) {
     status: transactionReceipt.status ? receiptStatuses[transactionReceipt.status] : null,
     type: transactionReceipt.type ? transactionType[transactionReceipt.type] || transactionReceipt.type : null
   };
+  if (transactionReceipt.blockTimestamp != null)
+    receipt.blockTimestamp = BigInt(transactionReceipt.blockTimestamp);
   if (transactionReceipt.blobGasPrice)
     receipt.blobGasPrice = BigInt(transactionReceipt.blobGasPrice);
   if (transactionReceipt.blobGasUsed)
@@ -15925,7 +15973,7 @@ function fromHex4(signature) {
     return { r, s: s2 };
   let yParity;
   try {
-    yParity = vToYParity(v);
+    yParity = vToYParity2(v);
   } catch {
     throw new InvalidYParityError2({ value: v });
   }
@@ -15961,13 +16009,13 @@ function fromLegacy(signature) {
   return {
     r: signature.r,
     s: signature.s,
-    yParity: vToYParity(signature.v)
+    yParity: vToYParity2(signature.v)
   };
 }
 function fromRpc2(signature) {
   let yParity = signature.yParity ? Number(signature.yParity) : void 0;
   if (signature.v && typeof yParity !== "number")
-    yParity = vToYParity(Number(signature.v));
+    yParity = vToYParity2(Number(signature.v));
   if (typeof yParity !== "number")
     throw new InvalidYParityError2({ value: signature.yParity });
   return {
@@ -15976,7 +16024,7 @@ function fromRpc2(signature) {
     yParity
   };
 }
-function vToYParity(v) {
+function vToYParity2(v) {
   if (v === 0 || v === 27)
     return 0;
   if (v === 1 || v === 28)
@@ -17003,6 +17051,7 @@ function watchBlockNumber(client, { emitOnBegin = false, emitMissed: emitMissed_
   })();
   const blockTime = client.chain?.blockTime;
   const emitMissed = emitMissed_ ?? (blockTime !== void 0 && pollingInterval > blockTime / 2);
+  const maxMissed = emitMissed_ === void 0 ? 100 : Number.POSITIVE_INFINITY;
   let prevBlockNumber;
   const pollBlockNumber = () => {
     const observerId = stringify2([
@@ -17010,6 +17059,7 @@ function watchBlockNumber(client, { emitOnBegin = false, emitMissed: emitMissed_
       client.uid,
       emitOnBegin,
       emitMissed,
+      maxMissed,
       pollingInterval
     ]);
     return observe(observerId, { onBlockNumber, onError }, (emit) => poll(async () => {
@@ -17018,7 +17068,8 @@ function watchBlockNumber(client, { emitOnBegin = false, emitMissed: emitMissed_
         if (prevBlockNumber !== void 0) {
           if (blockNumber === prevBlockNumber)
             return;
-          if (blockNumber - prevBlockNumber > 1 && emitMissed) {
+          const missed = Number(blockNumber - prevBlockNumber) - 1;
+          if (missed > 0 && missed <= maxMissed && emitMissed) {
             for (let i = prevBlockNumber + 1n; i < blockNumber; i++) {
               emit.onBlockNumber(i, prevBlockNumber);
               prevBlockNumber = i;
@@ -37235,6 +37286,7 @@ var SOLANA_ERROR__JSON_RPC__INTERNAL_ERROR = -32603;
 var SOLANA_ERROR__JSON_RPC__INVALID_PARAMS = -32602;
 var SOLANA_ERROR__JSON_RPC__METHOD_NOT_FOUND = -32601;
 var SOLANA_ERROR__JSON_RPC__INVALID_REQUEST = -32600;
+var SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LEADER_SCHEDULE_IDENTITY_NOT_FOUND = -32022;
 var SOLANA_ERROR__JSON_RPC__SERVER_ERROR_NO_SLOT_HISTORY = -32021;
 var SOLANA_ERROR__JSON_RPC__SERVER_ERROR_FILTER_TRANSACTION_NOT_FOUND = -32020;
 var SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LONG_TERM_STORAGE_UNREACHABLE = -32019;
@@ -37713,7 +37765,7 @@ var SolanaErrorMessages = {
   [SOLANA_ERROR__INVARIANT_VIOLATION__INVALID_INSTRUCTION_PLAN_KIND]: "Invalid instruction plan kind: $kind.",
   [SOLANA_ERROR__INSTRUCTION_PLANS__EMPTY_INSTRUCTION_PLAN]: "The provided instruction plan is empty.",
   [SOLANA_ERROR__INSTRUCTION_PLANS__FAILED_SINGLE_TRANSACTION_PLAN_RESULT_NOT_FOUND]: "No failed transaction plan result was found in the provided transaction plan result.",
-  [SOLANA_ERROR__INSTRUCTION_PLANS__NON_DIVISIBLE_TRANSACTION_PLANS_NOT_SUPPORTED]: "This transaction plan executor does not support non-divisible sequential plans. To support them, you may create your own executor such that multi-transaction atomicity is preserved \u2014 e.g. by targetting RPCs that support transaction bundles.",
+  [SOLANA_ERROR__INSTRUCTION_PLANS__NON_DIVISIBLE_TRANSACTION_PLANS_NOT_SUPPORTED]: "This transaction plan executor does not support non-divisible sequential plans. To support them, you may create your own executor such that multi-transaction atomicity is preserved \u2014 e.g. by targeting RPCs that support transaction bundles.",
   [SOLANA_ERROR__INSTRUCTION_PLANS__FAILED_TO_EXECUTE_TRANSACTION_PLAN]: "The provided transaction plan failed to execute. See the `transactionPlanResult` attribute for more details. Note that the `cause` property is deprecated, and a future version will not set it.",
   [SOLANA_ERROR__INSTRUCTION_PLANS__INVALID_MAX_INSTRUCTIONS_PER_TRANSACTION]: "The configured maximum of $maxInstructions instructions per transaction is invalid. It must be a positive integer no greater than the transaction format limit of $transactionInstructionLimit instructions per transaction. Provide a `maxInstructionsPerTransaction` (on the transaction planner) or `maxInstructions` (on the message packer) value between 1 and $transactionInstructionLimit.",
   [SOLANA_ERROR__INSTRUCTION_PLANS__MAX_INSTRUCTIONS_PER_TRANSACTION_EXCEEDED]: "Planning this transaction message would require $numInstructions instructions, which exceeds the configured maximum of $maxInstructions instructions per transaction. This limit is configurable, and intended to leave headroom for inner instructions which are included in the maximum instruction limit for transactions. Increase `maxInstructionsPerTransaction` on the transaction planner (or `maxInstructions` on the message packer) to allow more instructions per transaction.",
@@ -37747,6 +37799,7 @@ var SolanaErrorMessages = {
   [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_EPOCH_REWARDS_PERIOD_ACTIVE]: "Epoch rewards period still active at slot $slot",
   [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_FILTER_TRANSACTION_NOT_FOUND]: "$__serverMessage",
   [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_KEY_EXCLUDED_FROM_SECONDARY_INDEX]: "$__serverMessage",
+  [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LEADER_SCHEDULE_IDENTITY_NOT_FOUND]: "$__serverMessage",
   [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LONG_TERM_STORAGE_SLOT_SKIPPED]: "$__serverMessage",
   [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LONG_TERM_STORAGE_UNREACHABLE]: "Failed to query long-term storage; please try again",
   [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_MIN_CONTEXT_SLOT_NOT_REACHED]: "Minimum context slot has not been reached",
@@ -37791,7 +37844,7 @@ var SolanaErrorMessages = {
   [SOLANA_ERROR__OFFCHAIN_MESSAGE__SIGNATORIES_MUST_BE_UNIQUE]: "An address must be listed no more than once among the signatories of an offchain message",
   [SOLANA_ERROR__OFFCHAIN_MESSAGE__SIGNATURES_MISSING]: "Offchain message is missing signatures for addresses: $addresses.",
   [SOLANA_ERROR__OFFCHAIN_MESSAGE__SIGNATURE_VERIFICATION_FAILURE]: "Offchain message signature verification failed. Signature mismatch for required signatories [$signatoriesWithInvalidSignatures]. Missing signatures for signatories [$signatoriesWithMissingSignatures]",
-  [SOLANA_ERROR__OFFCHAIN_MESSAGE__RESTRICTED_ASCII_BODY_CHARACTER_OUT_OF_RANGE]: "The message body provided contains characters whose codes fall outside the allowed range. In order to ensure clear-signing compatiblity with hardware wallets, the message may only contain line feeds and characters in the range [\\x20-\\x7e].",
+  [SOLANA_ERROR__OFFCHAIN_MESSAGE__RESTRICTED_ASCII_BODY_CHARACTER_OUT_OF_RANGE]: "The message body provided contains characters whose codes fall outside the allowed range. To ensure clear-signing compatibility with hardware wallets, the message may only contain characters in the range [\\x20-\\x7e].",
   [SOLANA_ERROR__OFFCHAIN_MESSAGE__UNEXPECTED_VERSION]: "Expected offchain message version $expectedVersion. Got $actualVersion.",
   [SOLANA_ERROR__OFFCHAIN_MESSAGE__VERSION_NUMBER_NOT_SUPPORTED]: "This version of Kit does not support decoding offchain messages with version $unsupportedVersion. The current max supported version is 0.",
   [SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_ACCOUNT]: "The provided account could not be identified as an account from the $programName program.",
@@ -37931,6 +37984,12 @@ var INSTRUCTION_ERROR_RANGE_SIZE = 1e3;
 var START_INDEX = "i";
 var TYPE = "t";
 function getHumanReadableErrorMessage(code, context = {}) {
+  if (!(code in SolanaErrorMessages)) {
+    return "__serverMessage" in context ? (
+      // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+      `Unknown Solana error code: ${code} (${context.__serverMessage})`
+    ) : `Unknown Solana error code: ${code}`;
+  }
   const messageFormatString = SolanaErrorMessages[code];
   if (messageFormatString.length === 0) {
     return "";
@@ -38059,7 +38118,7 @@ var SolanaError = class extends Error {
       Object.entries(Object.getOwnPropertyDescriptors(contextAndErrorOptions)).forEach(([name, descriptor]) => {
         if (name === "cause") {
           errorOptions = { cause: descriptor.value };
-        } else {
+        } else if (name !== "__code") {
           if (context === void 0) {
             context = {
               __code: code
@@ -38258,18 +38317,39 @@ function getSolanaErrorFromTransactionError(transactionError) {
     getSolanaErrorFromTransactionError
   );
 }
+var EMPTY_PREFLIGHT_ERROR_CONTEXT = {
+  accounts: null,
+  fee: null,
+  loadedAccountsDataSize: null,
+  loadedAddresses: null,
+  logs: null,
+  postBalances: null,
+  postTokenBalances: null,
+  preBalances: null,
+  preTokenBalances: null,
+  replacementBlockhash: null,
+  returnData: null,
+  unitsConsumed: null
+};
 function getSolanaErrorFromJsonRpcError(putativeErrorResponse) {
   let out;
   if (isRpcErrorResponse(putativeErrorResponse)) {
     const { code: rawCode, data, message } = putativeErrorResponse;
     const code = Number(rawCode);
     if (code === SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE) {
-      const { err, ...preflightErrorContext } = data;
-      const causeObject = err ? { cause: getSolanaErrorFromTransactionError(err) } : null;
-      out = new SolanaError(SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE, {
-        ...preflightErrorContext,
-        ...causeObject
-      });
+      if (typeof data === "object" && data !== null && !Array.isArray(data)) {
+        const { err, ...preflightErrorContext } = data;
+        const causeObject = err ? { cause: getSolanaErrorFromTransactionError(err) } : null;
+        out = new SolanaError(SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE, {
+          ...preflightErrorContext,
+          ...causeObject
+        });
+      } else {
+        out = new SolanaError(SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE, {
+          ...EMPTY_PREFLIGHT_ERROR_CONTEXT,
+          __serverMessage: message
+        });
+      }
     } else {
       let errorContext;
       switch (code) {
@@ -38284,6 +38364,7 @@ function getSolanaErrorFromJsonRpcError(putativeErrorResponse) {
         case SOLANA_ERROR__JSON_RPC__SERVER_ERROR_BLOCK_STATUS_NOT_AVAILABLE_YET:
         case SOLANA_ERROR__JSON_RPC__SERVER_ERROR_FILTER_TRANSACTION_NOT_FOUND:
         case SOLANA_ERROR__JSON_RPC__SERVER_ERROR_KEY_EXCLUDED_FROM_SECONDARY_INDEX:
+        case SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LEADER_SCHEDULE_IDENTITY_NOT_FOUND:
         case SOLANA_ERROR__JSON_RPC__SERVER_ERROR_LONG_TERM_STORAGE_SLOT_SKIPPED:
         case SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SLOT_SKIPPED:
         case SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_PRECOMPILE_VERIFICATION_FAILURE:
@@ -38291,8 +38372,10 @@ function getSolanaErrorFromJsonRpcError(putativeErrorResponse) {
           errorContext = { __serverMessage: message };
           break;
         default:
-          if (typeof data === "object" && !Array.isArray(data)) {
+          if (typeof data === "object" && data !== null && !Array.isArray(data)) {
             errorContext = data;
+          } else {
+            errorContext = { __serverMessage: message };
           }
       }
       out = new SolanaError(code, errorContext);
@@ -38307,6 +38390,11 @@ function getSolanaErrorFromJsonRpcError(putativeErrorResponse) {
 function isRpcErrorResponse(value) {
   return typeof value === "object" && value !== null && "code" in value && "message" in value && (typeof value.code === "number" || typeof value.code === "bigint") && typeof value.message === "string";
 }
+var SIMULATION_ERROR_CODES = {
+  [SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE]: true,
+  [SOLANA_ERROR__TRANSACTION__FAILED_WHEN_SIMULATING_TO_ESTIMATE_COMPUTE_LIMIT]: true,
+  [SOLANA_ERROR__TRANSACTION__FAILED_WHEN_SIMULATING_TO_ESTIMATE_RESOURCE_LIMITS]: true
+};
 
 // node_modules/@solana/codecs-core/dist/index.node.mjs
 function padBytes(bytes, length2) {
@@ -38418,7 +38506,6 @@ function addEncoderSizePrefix(encoder4, prefix2) {
   const encoderMaxSize = isFixedSize(encoder4) ? encoder4.fixedSize : encoder4.maxSize ?? null;
   const maxSize = prefixMaxSize !== null && encoderMaxSize !== null ? prefixMaxSize + encoderMaxSize : null;
   return createEncoder({
-    ...encoder4,
     ...maxSize !== null ? { maxSize } : {},
     getSizeFromValue: (value) => {
       const encoderSize = getEncodedSize(value, encoder4);
@@ -38444,7 +38531,7 @@ function addDecoderSizePrefix(decoder3, prefix2) {
   const prefixMaxSize = isFixedSize(prefix2) ? prefix2.fixedSize : prefix2.maxSize ?? null;
   const decoderMaxSize = isFixedSize(decoder3) ? decoder3.fixedSize : decoder3.maxSize ?? null;
   const maxSize = prefixMaxSize !== null && decoderMaxSize !== null ? prefixMaxSize + decoderMaxSize : null;
-  return createDecoder({ ...decoder3, ...maxSize !== null ? { maxSize } : {}, read });
+  return createDecoder({ ...maxSize !== null ? { maxSize } : {}, read });
 }
 function toArrayBuffer(bytes, offset, length2) {
   let bytesOffset = bytes.byteOffset + (offset ?? 0);
@@ -38977,6 +39064,13 @@ var getShortU16Decoder = () => createDecoder({
       const nextSevenBits = 127 & currentByte;
       value |= nextSevenBits << byteIndex * 7;
       if ((currentByte & 128) === 0) {
+        if (byteIndex > 0 && currentByte === 0) {
+          throw new SolanaError(SOLANA_ERROR__CODECS__INVALID_BYTE_LENGTH, {
+            bytesLength: byteCount,
+            codecDescription: "shortU16",
+            expected: value <= 127 ? 1 : 2
+          });
+        }
         assertNumberIsBetweenForCodec("shortU16", 0, MAX_SHORT_U16_VALUE, value);
         return [value, offset + byteCount];
       }
@@ -40929,21 +41023,28 @@ function getAbortablePromise(promise2, abortSignal) {
   if (!abortSignal) {
     return promise2;
   } else {
+    let abortHandler;
+    const abortPromise = new Promise((_, reject) => {
+      if (abortSignal.aborted) {
+        reject(abortSignal.reason);
+      } else {
+        abortHandler = () => {
+          reject(abortSignal.reason);
+        };
+        abortSignal.addEventListener("abort", abortHandler);
+      }
+    });
     return safeRace([
       // This promise only ever rejects if the signal is aborted. Otherwise it idles forever.
       // It's important that this come before the input promise; in the event of an abort, we
       // want to throw even if the input promise's result is ready
-      new Promise((_, reject) => {
-        if (abortSignal.aborted) {
-          reject(abortSignal.reason);
-        } else {
-          abortSignal.addEventListener("abort", function() {
-            reject(this.reason);
-          });
-        }
-      }),
+      abortPromise,
       promise2
-    ]);
+    ]).finally(() => {
+      if (abortHandler) {
+        abortSignal.removeEventListener("abort", abortHandler);
+      }
+    });
   }
 }
 
@@ -41141,6 +41242,9 @@ function decodePartiallyDecodedLegacyOrV0Transaction(transaction) {
     getArrayDecoder(getAddressDecoder(), { size: getShortU16Decoder() })
   ]);
   const [_txVersion, numRequiredSignatures, staticAddresses] = signerAddressesDecoder.decode(messageBytes);
+  if (numRequiredSignatures > staticAddresses.length) {
+    throw new SolanaError(SOLANA_ERROR__TRANSACTION__MALFORMED_MESSAGE_BYTES, { messageBytes });
+  }
   const signerAddresses = staticAddresses.slice(0, numRequiredSignatures);
   if (signerAddresses.length !== signatures.length) {
     throw new SolanaError(SOLANA_ERROR__TRANSACTION__MESSAGE_SIGNATURES_MISMATCH, {
@@ -41149,7 +41253,7 @@ function decodePartiallyDecodedLegacyOrV0Transaction(transaction) {
       signerAddresses
     });
   }
-  const signaturesMap = makeSignaturesMap(signerAddresses, signatures);
+  const signaturesMap = makeSignaturesMap(messageBytes, signerAddresses, signatures);
   return {
     messageBytes,
     signatures: Object.freeze(signaturesMap)
@@ -41159,6 +41263,10 @@ function decodePartiallyDecodedV1Transaction(transaction) {
   const { messageBytes, signatures } = transaction;
   const numRequiredSignatures = messageBytes[1];
   const staticAddressOffset = 1 + 3 + 4 + 32 + 1 + 1;
+  const numStaticAddresses = messageBytes[staticAddressOffset - 1];
+  if (numStaticAddresses === void 0 || numRequiredSignatures > numStaticAddresses) {
+    throw new SolanaError(SOLANA_ERROR__TRANSACTION__MALFORMED_MESSAGE_BYTES, { messageBytes });
+  }
   const signerAddresses = getArrayDecoder(getAddressDecoder(), { size: numRequiredSignatures }).decode(
     messageBytes,
     staticAddressOffset
@@ -41170,15 +41278,18 @@ function decodePartiallyDecodedV1Transaction(transaction) {
       signerAddresses
     });
   }
-  const signaturesMap = makeSignaturesMap(signerAddresses, signatures);
+  const signaturesMap = makeSignaturesMap(messageBytes, signerAddresses, signatures);
   return {
     messageBytes,
     signatures: signaturesMap
   };
 }
-function makeSignaturesMap(signerAddresses, signatures) {
+function makeSignaturesMap(messageBytes, signerAddresses, signatures) {
   const signaturesMap = {};
   signerAddresses.forEach((address3, index2) => {
+    if (Object.prototype.hasOwnProperty.call(signaturesMap, address3)) {
+      throw new SolanaError(SOLANA_ERROR__TRANSACTION__MALFORMED_MESSAGE_BYTES, { messageBytes });
+    }
     const signatureForAddress = signatures[index2];
     if (signatureForAddress.every((b) => b === 0)) {
       signaturesMap[address3] = null;
@@ -41260,12 +41371,27 @@ function isNonRpcPropertyName(propertyName) {
 var BIGINT_VALUE_OBJECT_PATTERN = /^(-?)(\d+)(?:[eE]\+?(\d+))?$/;
 var MAX_BIGINT_DIGITS = 1e3;
 function parseJsonWithBigInts(json3) {
-  return JSON.parse(wrapIntegersInBigIntValueObject(json3), (_, value) => {
-    return isBigIntValueObject(value) ? unwrapBigIntValueObject(value) : value;
-  });
+  const { hasEscapes, json: wrappedJson } = wrapIntegersInBigIntValueObject(json3);
+  return JSON.parse(wrappedJson, hasEscapes ? bigIntAndUnescapingReviver : bigIntReviver);
+}
+function bigIntReviver(_, value) {
+  return isBigIntValueObject(value) ? unwrapBigIntValueObject(value) : value;
+}
+function bigIntAndUnescapingReviver(_, value) {
+  if (typeof value === "string") {
+    return unescapeDollarSign(value);
+  }
+  if (isBigIntValueObject(value)) {
+    return unwrapBigIntValueObject(value);
+  }
+  if (isPlainObject2(value)) {
+    return unescapeDollarSignInKeys(value);
+  }
+  return value;
 }
 function wrapIntegersInBigIntValueObject(json3) {
   const out = [];
+  let hasEscapes = false;
   let inQuote = false;
   for (let ii = 0; ii < json3.length; ii++) {
     let isEscaped = false;
@@ -41277,6 +41403,10 @@ function wrapIntegersInBigIntValueObject(json3) {
       out.push(json3[ii]);
       if (!isEscaped) {
         inQuote = !inQuote;
+        if (inQuote && startsWithDollarSign(json3, ii + 1)) {
+          out.push("$");
+          hasEscapes = true;
+        }
       }
       continue;
     }
@@ -41294,7 +41424,7 @@ function wrapIntegersInBigIntValueObject(json3) {
     }
     out.push(json3[ii]);
   }
-  return out.join("");
+  return { hasEscapes, json: out.join("") };
 }
 function consumeNumber(json3, ii) {
   const JSON_NUMBER_REGEX = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/;
@@ -41321,6 +41451,23 @@ function unwrapBigIntValueObject({ $n }) {
 function isBigIntValueObject(value) {
   return !!value && typeof value === "object" && "$n" in value && typeof value.$n === "string";
 }
+function startsWithDollarSign(json3, index2) {
+  const char = json3[index2];
+  return char === "$" || char === "\\" && json3.startsWith("\\u0024", index2);
+}
+function unescapeDollarSign(value) {
+  return value.startsWith("$") ? value.slice(1) : value;
+}
+function isPlainObject2(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function unescapeDollarSignInKeys(value) {
+  const keys = Object.keys(value);
+  if (!keys.some((key) => key.startsWith("$"))) {
+    return value;
+  }
+  return Object.fromEntries(keys.map((key) => [unescapeDollarSign(key), value[key]]));
+}
 var _nextMessageId = 0n;
 function getNextMessageId() {
   const id = _nextMessageId;
@@ -41337,8 +41484,15 @@ function createRpcMessage(request) {
 }
 function stringifyJsonWithBigInts(value, space) {
   return unwrapBigIntValueObject2(
-    JSON.stringify(value, (_, v) => typeof v === "bigint" ? wrapBigIntValueObject2(v) : v, space)
+    JSON.stringify(value, "toJSON" in BigInt.prototype ? wrapBigIntsBehindToJson : wrapBigInts, space)
   );
+}
+function wrapBigInts(_, v) {
+  return typeof v === "bigint" ? wrapBigIntValueObject2(v) : v;
+}
+function wrapBigIntsBehindToJson(key, v) {
+  const holderValue = Object.getOwnPropertyDescriptor(this, key)?.value;
+  return typeof holderValue === "bigint" ? wrapBigIntValueObject2(holderValue) : wrapBigInts(key, v);
 }
 function wrapBigIntValueObject2(value) {
   return { $n: `${value}` };
@@ -41617,7 +41771,17 @@ function getTreeWalker(visitors) {
           ...state,
           keyPath: [...state.keyPath, propName]
         };
-        out[propName] = traverse(node2[propName], nextState);
+        const value = traverse(node2[propName], nextState);
+        if (propName === "__proto__") {
+          Object.defineProperty(out, propName, {
+            configurable: true,
+            enumerable: true,
+            value,
+            writable: true
+          });
+        } else {
+          out[propName] = value;
+        }
       }
       return out;
     } else {
@@ -41853,11 +42017,13 @@ function getAllowedNumericKeypaths() {
         ["signature", "signature", KEYPATH_WILDCARD]
       ],
       getBlock: [
+        ["transactions", KEYPATH_WILDCARD, "meta", "loadedAccountsDataSize"],
         ...tokenBalancesConfigs.flatMap((c) => [
           ["transactions", KEYPATH_WILDCARD, "meta", "preTokenBalances", KEYPATH_WILDCARD, ...c],
           ["transactions", KEYPATH_WILDCARD, "meta", "postTokenBalances", KEYPATH_WILDCARD, ...c]
         ]),
         ["transactions", KEYPATH_WILDCARD, "meta", "rewards", KEYPATH_WILDCARD, "commission"],
+        ["transactions", KEYPATH_WILDCARD, "meta", "rewards", KEYPATH_WILDCARD, "commissionBps"],
         ...innerInstructionsConfigs.map((c) => [
           "transactions",
           KEYPATH_WILDCARD,
@@ -41868,7 +42034,8 @@ function getAllowedNumericKeypaths() {
         ]),
         ...messageConfig.map((c) => ["transactions", KEYPATH_WILDCARD, "transaction", "message", ...c]),
         ["transactions", KEYPATH_WILDCARD, "version"],
-        ["rewards", KEYPATH_WILDCARD, "commission"]
+        ["rewards", KEYPATH_WILDCARD, "commission"],
+        ["rewards", KEYPATH_WILDCARD, "commissionBps"]
       ],
       getClusterNodes: [
         [KEYPATH_WILDCARD, "featureSet"],
@@ -41876,7 +42043,10 @@ function getAllowedNumericKeypaths() {
       ],
       getInflationGovernor: [["initial"], ["foundation"], ["foundationTerm"], ["taper"], ["terminal"]],
       getInflationRate: [["foundation"], ["total"], ["validator"]],
-      getInflationReward: [[KEYPATH_WILDCARD, "commission"]],
+      getInflationReward: [
+        [KEYPATH_WILDCARD, "commission"],
+        [KEYPATH_WILDCARD, "commissionBps"]
+      ],
       getMultipleAccounts: jsonParsedAccountsConfigs.map((c) => ["value", KEYPATH_WILDCARD, ...c]),
       getProgramAccounts: jsonParsedAccountsConfigs.flatMap((c) => [
         ["value", KEYPATH_WILDCARD, "account", ...c],
@@ -41909,22 +42079,27 @@ function getAllowedNumericKeypaths() {
         ["value", "uiAmount"]
       ],
       getTransaction: [
+        ["meta", "loadedAccountsDataSize"],
+        ["transactionIndex"],
         ...tokenBalancesConfigs.flatMap((c) => [
           ["meta", "preTokenBalances", KEYPATH_WILDCARD, ...c],
           ["meta", "postTokenBalances", KEYPATH_WILDCARD, ...c]
         ]),
         ["meta", "rewards", KEYPATH_WILDCARD, "commission"],
+        ["meta", "rewards", KEYPATH_WILDCARD, "commissionBps"],
         ...innerInstructionsConfigs.map((c) => ["meta", "innerInstructions", KEYPATH_WILDCARD, ...c]),
         ...messageConfig.map((c) => ["transaction", "message", ...c]),
         ["version"]
       ],
       getTransactionsForAddress: [
+        ["data", KEYPATH_WILDCARD, "meta", "loadedAccountsDataSize"],
         ["data", KEYPATH_WILDCARD, "transactionIndex"],
         ...tokenBalancesConfigs.flatMap((c) => [
           ["data", KEYPATH_WILDCARD, "meta", "preTokenBalances", KEYPATH_WILDCARD, ...c],
           ["data", KEYPATH_WILDCARD, "meta", "postTokenBalances", KEYPATH_WILDCARD, ...c]
         ]),
         ["data", KEYPATH_WILDCARD, "meta", "rewards", KEYPATH_WILDCARD, "commission"],
+        ["data", KEYPATH_WILDCARD, "meta", "rewards", KEYPATH_WILDCARD, "commissionBps"],
         ...innerInstructionsConfigs.map((c) => [
           "data",
           KEYPATH_WILDCARD,
@@ -42108,7 +42283,10 @@ var SOLANA_RPC_METHODS = [
   "simulateTransaction"
 ];
 function isSolanaRequest(payload) {
-  return isJsonRpcPayload(payload) && SOLANA_RPC_METHODS.includes(payload.method);
+  if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
+    return false;
+  }
+  return "jsonrpc" in payload && payload.jsonrpc === "2.0" && "method" in payload && typeof payload.method === "string" && SOLANA_RPC_METHODS.includes(payload.method);
 }
 function createHttpTransportForSolanaRpc(config2) {
   return createHttpTransport({
@@ -42330,7 +42508,7 @@ function createDefaultRpcTransport(config2) {
         ...config2.headers ? normalizeHeaders2(config2.headers) : void 0,
         ...{
           // Keep these headers lowercase so they will override any user-supplied headers above.
-          "solana-client": `js/${"8.6.0"}`
+          "solana-client": `js/${"8.7.0"}`
         }
       }
     }),
@@ -42430,7 +42608,7 @@ function decorate(client) {
       for (const key in extended2) {
         const a = base2[key];
         const b = extended2[key];
-        if (isPlainObject2(a) && isPlainObject2(b))
+        if (isPlainObject3(a) && isPlainObject3(b))
           combined[key] = { ...a, ...b };
       }
       const next = [...extensions, extendFn];
@@ -42475,7 +42653,7 @@ function decorate(client) {
     scope: scope([])
   });
 }
-function isPlainObject2(value) {
+function isPlainObject3(value) {
   if (typeof value !== "object" || value === null)
     return false;
   const prototype = Object.getPrototypeOf(value);
@@ -43269,6 +43447,7 @@ init_abis();
 init_decodeFunctionResult();
 init_encodeFunctionData();
 init_formatBlockParameter();
+init_getChainContractAddress();
 init_getAction();
 init_call();
 async function getBalance(client, { address: address3, blockHash, blockNumber, blockTag = client.experimental_blockTag ?? "latest", requireCanonical }) {
@@ -43278,8 +43457,20 @@ async function getBalance(client, { address: address3, blockHash, blockNumber, b
     blockTag,
     requireCanonical
   });
-  if (client.batch?.multicall && client.chain?.contracts?.multicall3) {
-    const multicall3Address = client.chain.contracts.multicall3.address;
+  const multicall3Address = (() => {
+    if (!client.batch?.multicall || !client.chain)
+      return void 0;
+    try {
+      return getChainContractAddress({
+        blockNumber,
+        chain: client.chain,
+        contract: "multicall3"
+      });
+    } catch {
+      return void 0;
+    }
+  })();
+  if (multicall3Address) {
     const calldata = encodeFunctionData({
       abi: multicall3Abi,
       functionName: "getEthBalance",
@@ -44760,11 +44951,13 @@ function watchEvent(client, { address: address3, args, batch = true, event, even
               fromBlock: previousBlockNumber === void 0 ? void 0 : previousBlockNumber + 1n
             });
             previousBlockNumber = blockNumber;
+            if (!active)
+              await getAction(client, uninstallFilter, "uninstallFilter")({ filter });
           } catch {
             filter = void 0;
           }
           initialized = true;
-          if (filter)
+          if (filter || !active)
             return;
         }
         try {
@@ -44869,6 +45062,7 @@ function watchEvent(client, { address: address3, args, batch = true, event, even
 }
 
 // node_modules/viem/_esm/actions/public/watchPendingTransactions.js
+init_rpc();
 init_getAction();
 init_observe();
 init_poll();
@@ -44885,12 +45079,15 @@ function watchPendingTransactions(client, { batch = true, onError, onTransaction
       pollingInterval
     ]);
     return observe(observerId, { onTransactions, onError }, (emit) => {
+      let active = true;
       let filter;
       const unwatch = poll(async () => {
         try {
           if (!filter) {
             try {
               filter = await getAction(client, createPendingTransactionFilter, "createPendingTransactionFilter")({});
+              if (!active)
+                await getAction(client, uninstallFilter, "uninstallFilter")({ filter });
               return;
             } catch (err) {
               unwatch();
@@ -44906,6 +45103,8 @@ function watchPendingTransactions(client, { batch = true, onError, onTransaction
             for (const hash4 of hashes)
               emit.onTransactions([hash4]);
         } catch (err) {
+          if (err instanceof InvalidInputRpcError)
+            filter = void 0;
           emit.onError?.(err);
         }
       }, {
@@ -44913,6 +45112,7 @@ function watchPendingTransactions(client, { batch = true, onError, onTransaction
         interval: pollingInterval
       });
       return async () => {
+        active = false;
         if (filter)
           await getAction(client, uninstallFilter, "uninstallFilter")({ filter });
         unwatch();
