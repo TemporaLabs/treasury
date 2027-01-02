@@ -34,11 +34,18 @@ Pre-1.0, minor versions may change tool names, schemas and behaviour.
   `connect` already did.
 
 ### Changed
+- **`@temporalabs/client` 0.2.7**, pinned exactly (was 0.2.6). Every client call Treasury makes is unchanged.
 - **Every command that prepares a deposit or a withdrawal now says that it replaces an earlier one still waiting to be
   signed**, and to close any earlier signing page or wallet prompt first: a transaction already open there can still be
   confirmed.
 - **`invest withdraw` checks every authorization against the portfolio its request names**, from the first answer to the
   last, and refuses a request that names none.
+- **`invest withdraw` counts what you have already signed.** Each check before a signature now adds the authorizations signed
+  earlier in the same withdrawal, so together they never ask for more of a holding than your account held at the start. If a
+  withdrawal ends without completing after a signature was handed over, the answer and the page say until when it may still
+  be used, and to wait for that before starting another.
+- **`invest deposit` and `invest withdraw` no longer print signatures.** `acted` still lists each step, and the hash of a
+  transfer.
 - **`invest deposit` and `invest withdraw` check the smart account's owner before a transfer or an authorization.** The
   account must be one made for the connected wallet and, when it is on chain, still owned by it. See the
   [security model](docs/security-model.md).

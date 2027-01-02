@@ -246,8 +246,8 @@ trusted. What protects this path:
   what the API says about them. A deposit's transfer must be `transfer(smartAccount, amount)` on the USDT contract
   this release pins, for exactly the amount asked, with no value. A withdrawal's authorizations must debit the smart
   account the API's positions name, pay the connected wallet, settle in USDT on BNB Chain, expire within the hour,
-  and ask in total for no more of any asset than the account holds. A refused check stops the command; nothing more
-  is signed or sent.
+  and ask in total for no more of any asset than the account held before the first signature, counting what the wallet
+  has already signed. A refused check stops the command; nothing more is signed or sent.
 - **The smart account is checked to be yours** (`src/invest/account.ts`). The API names it, but its address is computed
   from its owner's address and a number, so Treasury derives your accounts' addresses itself and sends a deposit only to
   one of them. When the account is already on chain, Treasury also reads its current owner there, and it must be the

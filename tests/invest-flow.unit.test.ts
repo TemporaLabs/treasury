@@ -787,6 +787,120 @@ describe("invest withdraw", () => {
     await expect(run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true })).rejects.toThrow(/request_expired.*run the command again/);
   });
 
+  // The API gives the first authorization now and the second later, so the request is checked again between the two.
+  const inTurns = (second: ReturnType<typeof typed>) => {
+    const log: Log = [];
+    const t1 = typed({ sale: false, assets: idle });
+    const { payload: _none, ...waiting } = batch(1, typed({ sale: true, assets: stock }));
+    const client = api(log, {
+      positions: () => positions(),
+      withdraw: () => withdrawal([batch(0, t1), { ...waiting, state: "waiting" } as never]),
+      submit: () => withdrawal([{ ...batch(0, t1), state: "completed" }, batch(1, second)]),
+    });
+    return { log, go: run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message) };
+  };
+  const withNonce = (t: ReturnType<typeof typed>, digit: string) => ({ ...t, message: { ...t.message, nonce: `0x${digit.repeat(64)}` } });
+
+  it("counts what was already signed: a holding asked for again in a later step is refused, and the wallet is not asked", async () => {
+    // The API now shows only the new authorization, for the USDT the first one already moves in full.
+    const log: Log = [];
+    const t1 = typed({ sale: false, assets: idle });
+    const client = api(log, {
+      positions: () => positions(),
+      withdraw: () => withdrawal([batch(0, t1)]),
+      submit: () => withdrawal([batch(1, withNonce(t1, "7"))]),
+    });
+    await expect(run(client, wallet(log, signs), "invest_withdraw", { product: PRODUCT, all: true })).rejects.toThrow(/more than the account holds/);
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_typed"]);
+  });
+
+  it("refuses a later authorization that reuses the nonce of one already signed and says something else", async () => {
+    const { log, go } = inTurns(withNonce(typed({ sale: true, assets: stock }), "1"));
+    expect(await go).toMatch(/nonce/);
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_typed"]);
+  });
+
+  it("still signs a second authorization that comes later, for what the first did not move", async () => {
+    const { log, go } = inTurns(typed({ sale: true, assets: stock }));
+    await go;
+    expect(log.filter((l) => l.startsWith("wallet:"))).toEqual(["wallet:sign_typed", "wallet:sign_typed"]);
+  });
+
+  it("a withdrawal that stops after a signature was handed over says until when it may still be used", async () => {
+    const until = new Date(expiresAt * 1000).toISOString();
+    const { go } = inTurns(withNonce(typed({ sale: true, assets: stock }), "1"));
+    expect(await go).toContain(until);
+    expect(await go).toMatch(/do not start another withdrawal before then.*treasury invest balance/s);
+    // Refused before anything was signed: nothing to wait for.
+    const none = await run(api([], { positions: () => positions(), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle, recipient: STRANGER }))]) }), wallet([], signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message);
+    expect(none).not.toMatch(/do not start another withdrawal/);
+    // Declined on the second: the first signature never left the command.
+    let n = 0;
+    const declined = await run(api([], { positions: () => positions(), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle })), batch(1, typed({ sale: true, assets: stock }))]) }), wallet([], (a) => { if (++n === 2) throw new Error("declined"); return signs(a); }), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message);
+    expect(declined).toMatch(/declined/);
+    expect(declined).not.toMatch(/do not start another withdrawal/);
+  });
+
+  it("when a request expires after signatures were handed over, says to wait for the last of them, and never to run the command again at once", async () => {
+    const t1 = typed({ sale: false, assets: idle });
+    const t2 = typed({ sale: true, assets: stock });
+    const later = { ...t2, message: { ...t2.message, expiresAt: expiresAt + 300 } };
+    let n = 0;
+    const client = api([], {
+      positions: () => positions(),
+      withdraw: () => withdrawal([batch(0, t1), batch(1, later)]),
+      submit: () => (++n === 1 ? withdrawal([{ ...batch(0, t1), state: "completed" }, batch(1, later)]) : { ok: false, status: 410, error: { code: "request_expired", message: "This request has expired.", outcome: "failed" } }),
+    });
+    const why = await run(client, wallet([], signs), "invest_withdraw", { product: PRODUCT, all: true }).catch((e: Error) => e.message);
+    expect(why).toMatch(/request_expired/);
+    expect(why).toContain(`until ${new Date((expiresAt + 300) * 1000).toISOString()}`);
+    expect(why).not.toMatch(/before the API took the signature: run the command again/);
+  });
+
+  describe("a withdrawal that ends after a signature was handed over", () => {
+    const t1 = typed({ sale: false, assets: idle });
+    const until = new Date(expiresAt * 1000).toISOString();
+    const end = async (state: string, o: { late?: boolean } = {}) => {
+      const pages: string[] = [];
+      const w = { ...wallet([], signs), finish: async (f: unknown) => void pages.push(JSON.stringify(f)) } as OwnerWallet;
+      const answer = () => ({ ...withdrawal([{ ...batch(0, t1), state: state === "completed" ? "completed" : "confirming" }]), state });
+      let t = NOW;
+      const client = api([], { positions: () => positions(), withdraw: () => withdrawal([batch(0, t1)]), submit: () => ((t = o.late ? (expiresAt + 1) * 1000 : NOW), answer()), status: answer });
+      const c = buildInvestCommands({ client, wallet: () => w, readAccount: (x) => readAccount(x), now: () => t, sleep: async (ms) => void (t += ms + 1), watchMs: 1, pollMs: 0 });
+      return { out: JSON.parse(await c["invest_withdraw"]!.handler({ product: PRODUCT, all: true } as never)), page: pages.join("\n") };
+    };
+
+    it.each([["failed", true], ["partial", true], ["cancelled", true], ["processing", false]])("and reads %s says until when it may still be used, in the answer and on the page", async (state, settled) => {
+      const { out, page } = await end(state);
+      expect(out).toMatchObject({ settled, request: { state } });
+      for (const said of [out.warning, page]) {
+        expect(said).toContain(until);
+        expect(said).toMatch(/do not start another withdrawal before then.*treasury invest balance/s);
+      }
+    });
+
+    it("says nothing of it when the withdrawal completed", async () => {
+      const { out, page } = await end("completed");
+      expect(out).toMatchObject({ settled: true, request: { state: "completed" } });
+      expect(out.warning).toBeUndefined();
+      expect(page).not.toMatch(/another withdrawal/);
+    });
+
+    it("once the last signature has expired, says only to read the balance first", async () => {
+      const { out } = await end("failed", { late: true });
+      expect(out.warning).toMatch(/^Before you start another withdrawal, read `treasury invest balance`/);
+      expect(out.warning).not.toMatch(/may still be used/);
+    });
+
+    it("never prints a signature, whatever the ending", async () => {
+      for (const state of ["completed", "failed"]) {
+        const { out } = await end(state);
+        expect(out.acted).toEqual([{ stepId: "b0", kind: "sign_typed" }]);
+        expect(JSON.stringify(out)).not.toContain("5".repeat(130));
+      }
+    });
+  });
+
   it("refuses a request that debits another smart account than the positions name", async () => {
     const log: Log = [];
     const client = api(log, { positions: () => positions(STRANGER), withdraw: () => withdrawal([batch(0, typed({ sale: false, assets: idle }))]) });
@@ -879,7 +993,7 @@ describe("where the wallet is asked", () => {
     const flow = readFileSync(join(dir, "flow.ts"), "utf8");
     const driveBody = flow.slice(flow.indexOf("export async function drive"));
     // In `drive`, the check comes before the step is prepared, and the step is prepared before the wallet is asked.
-    const check = driveBody.indexOf("o.check(request)");
+    const check = driveBody.indexOf("o.check(request, signed)");
     const prepare = driveBody.indexOf("o.prepare(request, step)");
     const ask = driveBody.indexOf("deps.wallet.ask(");
     expect(check).toBeGreaterThan(0);
