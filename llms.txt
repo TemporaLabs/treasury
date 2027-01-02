@@ -57,8 +57,9 @@ are two ways in: through you, or in a browser at `https://app.temporalabs.com`. 
 **The EVM chains need no RPC setup.** On Base, Arbitrum One, Robinhood Chain, Ethereum and Monad, `earn` and
 `connect` read nothing from the chain themselves: every vault list, quote, balance and request goes to the Tempora
 API (`https://api.temporalabs.com`; `TREASURY_API_URL` points at another deployment, https only unless it is on this
-machine). The API reads the chain and prepares each step; treasury holds no vault or asset address for these chains
-and checks each step against the API's own record of the vault, so it catches a wrong step, not a wrong record.
+machine). The API reads the chain and prepares each step; treasury checks each step against the API's own record
+of the vault, so it catches a wrong step, not a wrong record. Only a withdrawal from a vault the API does not list is
+checked against the vault's row in treasury's own packaged list instead.
 `earn_status` with no `account` is the health check: `apiStatus` is `ok`, or `unreachable` with a `reason`. An
 unreachable API is a fault to report, never a verdict about the vault or the position.
 

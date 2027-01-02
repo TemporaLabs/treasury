@@ -84,9 +84,10 @@ Code was started in. Export them before you start it. Treasury treats an empty v
 No telemetry or analytics from Treasury itself. On the EVM chains, the `earn`, `connect` and `invest` commands call
 the Tempora API (`TREASURY_API_URL`, above) and no other host, only through `@temporalabs/client`: its MCP endpoint
 for earn's reads and requests, its HTTP routes for the owner's sign-in and for invest; see
-[security-model.md](security-model.md#the-vaults-on-the-evm-chains-treasury-earn-and-treasury-connect). The one RPC
-read left there is `connect wallet`'s check, through `TREASURY_RPC_BASE`, of a signature that fails offline, and
-`invest withdraw`'s one balance read from BNB Chain's public RPC for an account that has not yet rebalanced. On
+[security-model.md](security-model.md#the-vaults-on-the-evm-chains-treasury-earn-and-treasury-connect). Three reads
+go to a chain instead: `connect wallet`'s check, through `TREASURY_RPC_BASE`, of a signature that fails offline; and,
+from BNB Chain's public RPC, who owns the smart account, before `invest deposit`'s transfer and before `invest
+withdraw`, and the idle USDT of an account that has not yet rebalanced, for `invest withdraw`. On
 Solana the commands call no host but Solana's RPC endpoints above. There is no yield API, no vendor endpoint, and no
 code path that could add one without a code change. The other exception is the
 `treasury connect` page in your browser, which loads Privy's sign-in
