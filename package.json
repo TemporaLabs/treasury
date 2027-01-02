@@ -1,6 +1,6 @@
 {
   "name": "@temporalabs/treasury",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -50,7 +50,7 @@
   },
   "dependencies": {
     "@solana/kit": "^8.6.0",
-    "@temporalabs/client": "0.2.6",
+    "@temporalabs/client": "0.2.7",
     "viem": "2.58.15",
     "zod": "4.6.7"
   },

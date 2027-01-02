@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { getAddress, type Hex } from "viem";
 import { buildConnectCommands, type ConnectDeps } from "../src/connect/commands.js";
-import { clearSession, pendingAckPath, planPath, readPlan, writeSession, writeSolanaSession } from "../src/connect/session.js";
+import { clearSession, pendingAckPath, planPath, readAsked, readPlan, writeSession, writeSolanaSession } from "../src/connect/session.js";
 import { PLAN_MAX_LEGS, PLAN_TTL_MS, operatorWarning } from "../src/connect/ack.js";
 import { DISCLOSURES } from "../src/disclosures.js";
 import { defaultVault, listSolanaVaults, listVaults } from "../src/registry.js";
@@ -451,7 +451,7 @@ describe("a plan's legs: in order, each held to what was acknowledged, and a leg
     expect(String(r1["next_step"])).toMatch(/^The plan ended at leg 1 of 2/);
     expect(readPlan()!.legs.map((l) => l.status)).toEqual(["stopped", "pending"]);
     process.env["TREASURY_CONNECT_PORT"] = String(await freePort());
-    await expect(runLeg(commands[1]!)).rejects.toThrow(/the plan ended at leg 1 \(stopped\)/);
+    await expect(runLeg(commands[1]!)).rejects.toThrow(/the plan ended at leg 1 \(stopped\), so no later leg runs; check what it sent \(`connect plan --status`\) before you acknowledge a new plan/);
     expect(opened).toHaveLength(1);
   });
 
@@ -555,6 +555,38 @@ describe("connect plan --run: one page for every leg (#174)", () => {
     // Nothing is left to run: a second --run opens nothing.
     expect((await plan({ run: true }, deps({ ttlMs: 10_000, legMinMs: 0 })))["status"]).toBe("completed");
     expect(opened).toHaveLength(1);
+  });
+
+  it("a leg whose request ends with a step that did not land ends the plan, never as completed", async () => {
+    await acked();
+    api.bend = (r, event) => {
+      if (event === "start") return r;
+      Object.assign(r.steps[0] as any, { state: "landed" });
+      Object.assign(r.steps[1] as any, { state: "reverted" });
+      return Object.assign(r, { state: "completed", next: { kind: "done", outcome: "completed" } }) as typeof r;
+    };
+    const run = plan({ run: true }, deps({ ttlMs: 10_000, legMinMs: 0 }));
+    const { u, s } = await pageOf();
+    await send(u, s, { start: 1 });
+    expect(await send(u, s, { index: 0, hash: h1 })).toMatchObject({ stop: true });
+    expect((await run)["status"]).toBe("stopped");
+    expect(readPlan()!.legs.map((l) => l.status)).toEqual(["stopped", "pending"]);
+  });
+
+  it("once the plan is over, its page can still read how each leg ended, and nothing can be started", async () => {
+    await acked();
+    const run = plan({ run: true }, deps({ ttlMs: 10_000, legMinMs: 0 }));
+    const { u, s } = await pageOf();
+    await send(u, s, { start: 1 });
+    await send(u, s, { index: 0, hash: h1 });
+    await send(u, s, { index: 1, hash: h2 });
+    await send(u, s, { start: 2 });
+    expect(await send(u, s, { index: 0, hash: h3 })).toMatchObject({ planDone: true });
+    const over = await info(u, s);
+    expect(over["current"]).toBeNull();
+    expect((over["legs"] as { status: string }[]).map((l) => l.status)).toEqual(["completed", "completed"]);
+    expect(await send(u, s, { start: 1 })).toMatchObject({ ok: false, reason: "already finished" });
+    await run;
   });
 
   it("a leg the wallet declined, then stopped on the page, ends the plan: nothing sent for it, later legs never run", async () => {
@@ -683,6 +715,19 @@ describe("connect plan --run: one page for every leg (#174)", () => {
     const p = readPlan()!;
     writeFileSync(planPath(), JSON.stringify({ ...p, legs: p.legs.map((l, i) => (i === 1 ? { ...l, args: { ...l.args!, amount_usdc: "9" } } : l)) }));
     await expect(plan({ run: true })).rejects.toThrow(/leg 2 is not what the operator acknowledged/);
+    expect(opened).toEqual([]);
+  });
+
+  it("once an earlier leg ran, a run refused before its page opens says so, and never to start the whole plan again", async () => {
+    await plan({ legs: EVM_LEGS });
+    await acked();
+    const p = readPlan()!;
+    const ran = (edit: (l: (typeof p.legs)[number], i: number) => object) => writeFileSync(planPath(), JSON.stringify({ ...p, legs: p.legs.map((l, i) => ({ ...l, ...(i === 0 ? { status: "completed" } : {}), ...edit(l, i) })) }));
+    ran((l, i) => (i === 1 ? { args: { ...l.args!, amount_usdc: "9" } } : {}));
+    await expect(plan({ run: true })).rejects.toThrow(/leg 2 is not what .*; an earlier leg already ran, so make a new plan only for what is left, with `connect plan --legs`/);
+    ran(() => ({}));
+    api.positionsRefused = true;
+    await expect(plan({ run: true })).rejects.toThrow(/nothing was sent by this run; an earlier leg already ran, so do not start the plan again: `connect plan --status` lists what each leg did\)$/);
     expect(opened).toEqual([]);
   });
 
@@ -1157,6 +1202,21 @@ describe("connect plan --run with Solana legs: the same page, each Solana leg he
     await send(u, s, { rejected: true, reason: "the wallet returned an error without a transaction hash; it may or may not have been sent: Internal error" });
     expect((await run)["status"]).toBe("not_reported");
     expect(readPlan()!.legs[0]!.status).toBe("not_reported");
+  });
+
+  it("a single Solana deposit's ask is kept for the Solana account until its signature is on record", async () => {
+    const args = { vault: sol.symbol, amount_usdc: "2.5", receiver: SOL_ACCOUNT };
+    const first = await cmd("connect_deposit", args, d());
+    const run = cmd("connect_deposit", { ...args, ack: first["ack"] }, d());
+    const { u, s } = await pageOf();
+    await send(u, s, { ask: 0, tab: "a" });
+    expect(readAsked(SOL_ACCOUNT)).toMatchObject({ where: "Solana" });
+    expect(await send(u, s, { ask: 0, tab: "b" }), "a reload or a second tab").toMatchObject({ ok: false, asked: true });
+    await send(u, s, { build: true });
+    expect(readAsked(SOL_ACCOUNT), "building the transaction answers nothing").toMatchObject({ where: "Solana" });
+    await send(u, s, { rejected: true, reason: "the page lost its connection", hash: SIG, index: 0, tab: "a" });
+    await run;
+    expect(readAsked(SOL_ACCOUNT)).toBeUndefined();
   });
 
   it("a signature the page could not hand over is kept on the Solana leg as unverified", async () => {

@@ -5,9 +5,9 @@
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { useLogin, usePrivy, useWallets } from "@privy-io/react-auth";
-import { ButtonIcon, CheckMark, errText, Page, post, reject, rejected, secret, Status, WalletMark, type Phase } from "./shared";
+import { AlreadyAsked, askAnswered, cancelledText, DEALT_WITH, sayDealtWith, ButtonIcon, CheckMark, type Earlier, EarlierAsk, errText, giveBackAsk, GONE, Page, post, reject, rejected, sayNotSent, secret, Status, takeAsk, WalletMark, type Phase } from "./shared";
 
-type View = { title: string; description: string; facts: { label: string; value: string }[]; warning?: string };
+type View = { title: string; description: string; facts: { label: string; value: string }[]; warning?: string; terms?: string[] };
 type Ask =
   | { kind: "sign_text"; message: string }
   | { kind: "sign_bytes"; bytes: string }
@@ -22,6 +22,9 @@ export type InvestInfo = {
   chainName: string;
   step?: { index: number; view: View; ask: Ask };
   ending?: { ok: boolean; text: string };
+  /** The wallet was already asked for the waiting transfer. */
+  asked?: boolean;
+  earlier?: Earlier;
   /** How long the page's flow has left (the server adds it to every /info answer). */
   msLeft?: number;
 };
@@ -40,6 +43,8 @@ export function Invest({ info: first }: { info: InvestInfo }) {
   const [info, setInfo] = useState<InvestInfo>(first);
   const [phase, setPhase] = useState<Phase>({ text: "" });
   const [handled, setHandled] = useState<number>(-1);
+  // The transfer this tab itself asked the wallet for: any other one marked `asked` was asked for by another tab, or before a reload.
+  const [mine, setMine] = useState<number>(-1);
   const wallet = wallets.find((w) => w.address.toLowerCase() === info.owner.toLowerCase());
   const step = info.step && info.step.index > handled ? info.step : undefined;
 
@@ -82,7 +87,7 @@ export function Invest({ info: first }: { info: InvestInfo }) {
         // sent is what the process holds now, checked, never a copy this tab polled earlier. The page may also have
         // sat open past the flow's time limit; leave a minute for the wallet's own prompt.
         const live = await readLive();
-        if (!live) throw new Error("this page has expired; run the command again");
+        if (!live) throw new Error(GONE);
         // Another tab may have handled this step already: only this tab is stale, so it stops without reporting a
         // rejection, which would end the whole flow.
         if (live.step?.index !== index) return setPhase({ text: "This step was already handled, perhaps in another tab. Close this tab and use the other one.", tone: "bad", done: true });
@@ -95,25 +100,30 @@ export function Invest({ info: first }: { info: InvestInfo }) {
         // The wallet's network switch and gas estimate can sit open: read the time left again just before the send.
         const left = await readLive();
         if (!left || (left.msLeft ?? 0) < MIN_MS_LEFT) throw new Error("less than a minute is left on this page; run the command again");
+        // Before the ask is taken, so a look at the process in between never reads this tab's own ask as another's.
+        setMine(index);
+        if (!(await takeAsk(index))) return setMine(-1), setInfo({ ...left, asked: true }), setPhase({ text: "" });
         sending = true;
         hash = (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: `0x${info.chainId.toString(16)}`, gas: `0x${((est * 3n) / 2n).toString(16)}` }] })) as string;
         value = hash;
       }
       const r = await post("/result", { index, value });
       if (!r.ok) throw new Error(r.reason ?? "refused");
+      askAnswered();
       setHandled(index);
       setPhase({ text: ask.kind === "send" ? "Sent. Waiting for the next step." : "Signed. Waiting for the next step.", busy: true });
     } catch (e) {
       const text = errText(e);
       if (hash) {
-        setPhase({ text: `Sent, but not recorded here. Look it up before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Sent, but not recorded here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash, index }));
       }
-      if (rejected(e)) return setPhase({ text: "You declined it in your wallet. Nothing was signed or sent. Try again, or cancel.", tone: "bad" });
+      if (rejected(e) && sending) await giveBackAsk(index);
+      if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not signed or sent. Try again, or cancel.", tone: "bad" });
       if (sending) {
         // The wallet may have broadcast it before failing: never say it was not sent.
         const why = `not confirmed sent: ${text}. Check your wallet's activity on ${info.chainName} before trying again`;
-        setPhase({ text: `Not confirmed sent. Check your wallet's activity on ${info.chainName} before trying again. (${text})`, tone: "bad", done: true });
+        setPhase({ text: `Not confirmed sent. Check your wallet's activity on ${info.chainName} before trying again, or starting any other deposit, withdrawal or plan. (${text})`, tone: "bad", done: true });
         return void (await reject(why, { index }));
       }
       setPhase({ text: `Not done: ${text}`, tone: "bad", done: true });
@@ -122,8 +132,23 @@ export function Invest({ info: first }: { info: InvestInfo }) {
   }, [wallet, step, info.chainId, info.chainName]);
 
   const cancel = async () => {
-    setPhase({ text: "Cancelled. Nothing more will be signed or sent.", tone: "bad", done: true });
+    setPhase({ text: cancelledText("Nothing more will be signed or sent."), tone: "bad", done: true });
     await reject("cancelled by the owner on the invest page");
+  };
+  const asked = info.asked === true && step !== undefined && step.index !== mine;
+  const earlier = step?.ask.kind === "send" ? info.earlier : undefined;
+  const notSent = async (e: Earlier) => {
+    const r = await sayNotSent(e).catch(() => undefined);
+    if (r?.ok) return setInfo((v) => ({ ...v, earlier: undefined }));
+    setPhase({ text: "This page could not go on. Reload it.", tone: "bad" });
+  };
+  const dealtWith = async (e: Earlier) => {
+    const r = await sayDealtWith(e).catch(() => undefined);
+    setPhase(r?.ok ? { text: DEALT_WITH, done: true } : { text: "This page could not go on. Reload it.", tone: "bad" });
+  };
+  const endAsked = async () => {
+    setPhase({ text: "Ended. Check your wallet's activity and tell your agent what it shows. Do not start another deposit, withdrawal or plan until you have.", tone: "bad", done: true });
+    await reject("ended by the owner on the invest page");
   };
 
   const shown = step?.view;
@@ -144,13 +169,29 @@ export function Invest({ info: first }: { info: InvestInfo }) {
           </dl>
         </section>
       )}
+      {shown?.terms && !phase.done && (
+        <section className="oat-panel" aria-labelledby="terms-title">
+          <h2 className="oat-terms-title" id="terms-title">
+            Before you sign
+          </h2>
+          <ul className="oat-terms">
+            {shown.terms.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {shown?.warning && !phase.done && (
         <p className="oat-status" data-tone="bad">
           {shown.warning}
         </p>
       )}
       {!phase.done &&
-        (!ready ? (
+        (asked ? (
+          <AlreadyAsked onEnd={() => void endAsked()} />
+        ) : earlier ? (
+          <EarlierAsk earlier={earlier} onNotSent={() => void notSent(earlier)} onDealtWith={() => void dealtWith(earlier)} onEnd={() => void endAsked()} />
+        ) : !ready ? (
           <p className="oat-status">Loading.</p>
         ) : !authenticated || !wallet ? (
           <>

@@ -6,9 +6,10 @@ for `connect wallet`'s check of a signature that fails offline (ERC-1271 / ERC-6
 refuses smart-contract wallets) and by
 `scripts/registry-check.ts`; the earn and connect commands read those chains through the Tempora API instead.
 
-BNB Chain is not one of them. Its facts are in `src/invest/chain.ts`, and `readIdleUsdt` (`src/invest/withdraw.ts`)
-builds its own read-only client for the one balance `invest withdraw` reads, on the public endpoint in `BNB_INFO`
-only: it reads no RPC variable. See
+BNB Chain is not one of them. Its facts are in `src/invest/chain.ts`, and `invest` makes two reads there, each with a
+read-only client of its own on the public endpoint in `BNB_INFO`, never an RPC variable: `readAccount`
+(`src/invest/account.ts`) reads who owns the smart account, before a deposit's transfer and before a withdrawal, and
+`readIdleUsdt` (`src/invest/withdraw.ts`) reads the idle USDT of an account that has not yet rebalanced. See
 [the invest guide](../invest/01-steps-and-checks.md#idle-usdt-before-the-first-rebalance).
 
 ## One table per chain

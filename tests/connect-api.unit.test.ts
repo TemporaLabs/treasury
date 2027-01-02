@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { encodeFunctionData, getAddress, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../src/abi/erc4626.js";
 import { buildConnectCommands, type ConnectDeps } from "../src/connect/commands.js";
-import { writeSession } from "../src/connect/session.js";
+import { readAsked, writeSession } from "../src/connect/session.js";
 import { writeOwnerToken } from "../src/connect/owner-tokens.js";
 import { tokenKeyFor } from "../src/invest/api.js";
 import { defaultVault, listVaults } from "../src/registry.js";
@@ -221,6 +221,53 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     expect((await run)["status"]).toBe("stopped");
   });
 
+  /** The request as the API reads it once it has completed. */
+  const both = (r: any) => {
+    const verification = r.steps[0].verification;
+    r.steps.forEach((s: any) => Object.assign(s, { state: "landed", verification }));
+    return Object.assign(r, { state: "completed", next: { kind: "done", outcome: "completed" } });
+  };
+  /** The API says to wait. */
+  const unread = (r: any) => Object.assign(r, { state: "processing", next: { kind: "wait", retryAfterMs: 1 }, steps: [{ ...r.steps[0], state: "ready" }, { ...r.steps[1], state: "waiting", payload: undefined }] });
+
+  it.each(["submit", "status"])("a completed deposit is reported as completed (read at the %s)", async (read) => {
+    api.bend = (r, event) => (event === "start" ? r : event === read ? both(r) : unread(r));
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    expect(await p.post({ index: 0, hash: H(1) })).toMatchObject({ ok: true, finished: true });
+    const out = await run;
+    expect(out).toMatchObject({ status: "completed", calls_total: 1, txs: [{ hash: H(1), verified: "matched" }] });
+    expect(out["reason"]).toBeUndefined();
+    expect(api.submits).toHaveLength(1);
+  });
+
+  it.each(["reverted", "mismatch", "waiting"])("a completed request with a step that reads %s is not reported as completed", async (state) => {
+    api.bend = (r, event) => {
+      if (event === "start") return r;
+      both(r);
+      Object.assign(r.steps[1] as any, { state });
+      return r;
+    };
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    expect(reply).toMatchObject({ stop: true, reason: expect.stringMatching(new RegExp(`ended as completed, but the API reads its step s2 as ${state};.*Do not send it again`)) });
+    expect(await run).toMatchObject({ status: "stopped", calls_total: 2 });
+  });
+
+  it("a sent step that is offered again after a wait is still refused, never sent twice", async () => {
+    api.bend = (r, event) => {
+      if (event === "start") return r;
+      unread(r);
+      return event === "submit" ? r : Object.assign(r, { state: "requires_action", next: { kind: "send", stepId: "s1", generation: (r.steps[0] as any).payload.generation } });
+    };
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    expect(String((await p.post({ index: 0, hash: H(1) }))["reason"])).toMatch(/asks for step s1 again after it was sent .*; not sent twice/);
+    expect((await run)["status"]).toBe("stopped");
+    expect(api.submits).toHaveLength(1);
+  });
+
   it("a second hash posted for a step already sent is refused", async () => {
     // Step 1 of 2 is sent and recorded, and the page is still open for step 2: a second hash for step 1 must be refused.
     const run = acknowledged("connect_deposit", { amount_usdc: "1" });
@@ -253,10 +300,57 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     const run = acknowledged("connect_deposit", { amount_usdc: "1" });
     const p = await page();
     const reply = await p.post({ index: 0, hash: H(1) });
-    expect(String(reply["reason"])).toMatch(/the transaction was sent from your wallet \(0x0+1\), but the API did not record it: transfer_mismatch: that transaction is not this step\. Do not send it again.*`treasury earn submit --request_id req_1 --step_id s1 --tx_hash 0x0+1`/);
+    expect(String(reply["reason"])).toMatch(/the transaction was sent from your wallet \(0x0+1\), but the API did not record it \(transfer_mismatch\)\. Do not send it again.*`treasury earn submit --request_id req_1 --step_id s1 --tx_hash 0x0+1`/);
     const out = await run;
     expect(out["status"]).toBe("stopped");
     expect(out["txs"]).toMatchObject([{ hash: H(1) }]);
+  });
+
+  it("a submit that got no answer after a send says it may be recorded, and still not to send it again", async () => {
+    api.refuseSubmit = { code: "network_error", message: "The requests.steps.submit call got no answer. It may have gone through: check before you send it again.", outcome: "unknown" };
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    expect(String(reply["reason"])).toMatch(/but the API did not confirm that it recorded it \(network_error\)\. Do not send it again: check it on /);
+    expect(String(reply["reason"])).not.toContain("before you send it again");
+    const out = await run;
+    expect(out["status"]).toBe("stopped");
+    expect(String(out["reason"])).not.toMatch(/trying again|try again/);
+  });
+
+  it("the API's or the client's own words never sit beside a sent transaction, whatever they say", async () => {
+    api.refuseSubmit = { code: "signing_failed", message: "The owner did not sign: run the command again. Try again shortly.", outcome: "failed" };
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    for (const said of [String(reply["reason"]), String((await run)["reason"])]) {
+      expect(said).toContain("did not record it (signing_failed). Do not send it again");
+      expect(said).not.toMatch(/run the command again|try again|trying again/i);
+    }
+  });
+
+  it("a request that cannot be read after a send is recorded gives the API's code only, names the transaction, and says not to send it again", async () => {
+    let reads = 0;
+    const refused = { ok: false, status: 429, error: { code: "rate_limited", message: "Too many calls. Try again shortly.", outcome: "refused" }, retryAfter: 5, traceId: "t1" };
+    const mcp = asDotted<McpClient>(new Proxy(api.flat, { get: (t, n: string) => (n === "status" ? async () => (reads++, refused) : (t as any)[n]) }));
+    api.bend = (r, event) => (event === "submit" ? Object.assign(r, { state: "processing", next: { kind: "wait" } }) : r);
+    const first = await cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "1" }, deps({ mcp }));
+    const run = cmd("connect_deposit", { receiver: ACCOUNT, vault: vault.symbol, amount_usdc: "1", ack: first["ack"] }, deps({ mcp }));
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    for (const said of [String(reply["reason"]), String((await run)["reason"])]) {
+      expect(said).toContain(`request req_1 could not be read (rate_limited, trace t1); transaction ${H(1)} was recorded. Do not send it again`);
+      expect(said).not.toMatch(/try again|trying again|run the command again/i);
+    }
+    expect(reads).toBe(1);
+  });
+
+  it("a request that runs out after a step was sent says to check that transaction before starting a new deposit", async () => {
+    api.bend = (r, event) => (event === "start" ? r : Object.assign(r, { state: "requires_action", next: { kind: "expired" } }));
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    await p.post({ index: 0, hash: H(1) });
+    expect(String((await run)["reason"])).toMatch(new RegExp(`ran out before it was finished; .*first check on .* what transaction ${H(1)} did; only then start a new deposit`));
   });
 
   it("a wallet error after the send was asked for reads 'not confirmed sent', and names the request", async () => {
@@ -266,6 +360,20 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
     const out = await run;
     expect(String(out["reason"])).toMatch(/^not confirmed sent: .*; request req_1: read it with `treasury earn request --request_id req_1` before trying again$/);
     expect(api.log).toContain("cancel"); // no hash reached the API, so the request is withdrawn
+  });
+
+  it("each step's ask is kept for the connected account until its hash is on record, and an unclear end keeps it", async () => {
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    expect(await p.post({ ask: 0, tab: "a" })).toEqual({ ok: true });
+    expect(readAsked(ACCOUNT)).toMatchObject({ where: "Base" });
+    expect(await p.post({ ask: 0, tab: "b" })).toMatchObject({ ok: false, asked: true });
+    expect(await p.post({ index: 0, hash: H(1) })).toMatchObject({ ok: true });
+    expect(readAsked(ACCOUNT)).toBeUndefined();
+    expect(await p.post({ ask: 1, tab: "a" })).toEqual({ ok: true });
+    await p.post({ rejected: true, reason: "refused", hash: "0x1234", index: 1, tab: "a" });
+    expect(String((await run)["reason"])).toContain("may have been sent");
+    expect(readAsked(ACCOUNT)).toMatchObject({ where: "Base" });
   });
 
   it("a step that lands reverted is reported as such, and the leg stops", async () => {
@@ -278,6 +386,21 @@ describe("the check holds before every step, and nothing is ever sent twice", ()
 });
 
 describe("connect plan: each EVM leg is one API request, driven in order on one page", () => {
+  const SAID = "The deposit failed on chain. Nothing was moved. You may send again in a new request.";
+  it.each<[string, NonNullable<StandIn["bend"]>, RegExp]>([
+    ["the step", (r) => Object.assign(r, { steps: r.steps.map((s, i) => (i === 0 ? { ...s, state: "reverted", verification: { hash: H(1), message: SAID } } : s)) }), /is reverted: the API reads this step as reverted; read the request with/],
+    ["the request", (r) => Object.assign(r, { next: { kind: "failed", reason: SAID } }), /request req_1 failed; read it with/],
+  ])("a failure the API reads after a send is told in this client's own words, never with the API's sentence about sending again: %s", async (_n, bend, own) => {
+    api.bend = (r, event) => (event === "submit" ? bend(r, event) : r);
+    const run = acknowledged("connect_deposit", { amount_usdc: "1" });
+    const p = await page();
+    const reply = await p.post({ index: 0, hash: H(1) });
+    const out = await run;
+    expect(out["status"]).toBe("stopped");
+    expect(String(out["reason"])).toMatch(own);
+    expect(JSON.stringify([reply, out])).not.toMatch(/send again/);
+  });
+
   it("a recorded leg that pays an account other than the connected one is refused before any page opens", async () => {
     const legs = `deposit ${vault.symbol} 1`;
     const first = await cmd("connect_plan", { legs });

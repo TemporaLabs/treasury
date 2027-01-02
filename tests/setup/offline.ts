@@ -15,6 +15,7 @@ const home = mkdtempSync(join(tmpdir(), "treasury-test-connect-"));
 const offline = () => {
   process.env["TREASURY_CONNECT_HOME"] = home;
   process.env["TREASURY_API_URL"] = "http://127.0.0.1:9";
+  delete process.env["TREASURY_PROPOSE_ONLY"];
 };
 offline();
 beforeEach(offline);

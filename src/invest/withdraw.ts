@@ -5,7 +5,8 @@
  * Before each one reaches the wallet, every authorization in the request is held by the client's own check
  * (`checkPortfolioWithdrawal`) to the provider's withdrawal form exactly, on BNB Chain, debiting the owner's smart
  * account, paying the owner's own wallet, settling in USDT, expiring within `INVEST.maxAuthorizationLifetimeSeconds`,
- * matching the plan the API attached to it, and asking in total for no more of each asset than the account holds.
+ * matching the plan the API attached to it, and asking in total for no more of each asset than the account holds. What
+ * the wallet has already signed for the request counts toward that total, whatever the API shows of it later.
  *
  * The smart account and its holdings are read from the API's positions (`invest balance` shows the same), not from the
  * request: a request naming another smart account than the positions do is refused before anything is signed.
@@ -96,30 +97,39 @@ export function withIdleUsdt(h: Holding, idleUsd: number | null | undefined, onC
 }
 
 /**
- * The portfolio id the authorizations name. The API's request does not carry it, so it is read from the first
- * authorization, and the check holds every other one to it. The account the signature debits is bound separately,
- * to the positions' smart account.
+ * The portfolio a withdrawal is for, as its request names it when it starts. Every authorization is held to it for the
+ * whole command. A request that names none is refused: nothing is left to hold its authorizations to. One the owner may
+ * already have signed for is never answered with "start a new withdrawal".
  */
-export function portfolioIdOf(r: Request): string | undefined {
-  for (const s of r.steps) {
-    const m = (s as { payload?: { typedData?: { message?: { portfolioId?: unknown } } } }).payload?.typedData?.message;
-    if (typeof m?.portfolioId === "string") return m.portfolioId;
-  }
-  return undefined;
+export function portfolioIdOf(r: Request): string {
+  if (typeof r.portfolioId === "string" && r.portfolioId !== "") return r.portfolioId;
+  const read = `treasury invest request --request_id ${r.requestId}`;
+  const unsigned = r.state === "requires_action" && r.steps.every((s) => s.state === "ready" || s.state === "waiting");
+  throw new Error(
+    `refused: request ${r.requestId} names no portfolio to check its authorizations against. ` +
+      (unsigned
+        ? `Nothing was signed: cancel it with \`${read} --cancel\`, then start a new withdrawal`
+        : `Part of it may already be signed. Do not start another withdrawal: check this one with \`${read}\``),
+  );
 }
 
-export function checkWithdrawal(r: Request, owner: Address, h: Holding, now: number) {
+/** `h` is what the account held before the first signature, and `signed` what the wallet has signed since: both hold for the whole request. */
+export function checkWithdrawal(r: Request, owner: Address, h: Holding, portfolioId: string, now: number, signed: readonly Record<string, unknown>[]) {
   if (typeof r.smartAccount === "string" && r.smartAccount.toLowerCase() !== h.smartAccount.toLowerCase()) {
     return { ok: false as const, step: null, reason: `the request debits ${r.smartAccount}, not the smart account ${h.smartAccount} your positions name` };
+  }
+  if (r.portfolioId !== undefined && r.portfolioId !== portfolioId) {
+    return { ok: false as const, step: null, reason: "the request names another portfolio than when it started" };
   }
   return checkPortfolioWithdrawal(r.steps, {
     owner,
     smartAccount: h.smartAccount,
-    portfolioId: portfolioIdOf(r) ?? "",
+    portfolioId,
     chain: INVEST_CHAIN_ID,
     settlementAssetId: BNB_USDT_ASSET_ID,
     amount: { kind: "all" },
     holdings: h.holdings,
+    signed,
     now,
     maxLifetimeSeconds: INVEST.maxAuthorizationLifetimeSeconds,
   });

@@ -30,6 +30,7 @@ import { resolvedRpcSecrets } from "./client.js";
 import { redactEndpoints, registerSecretSource } from "./redact.js";
 import { PACKAGE_VERSION } from "./version.js";
 import { guidePointer } from "./guide.js";
+import { PageRefused, proposeOnlyRefusal } from "./propose-only.js";
 
 /**
  * The skills this CLI carries: a word on the command line, and the commands it opens. A command's name
@@ -177,15 +178,26 @@ export async function run(argv: string[]): Promise<{ stdout?: string; stderr?: s
   // Help only when asked for in place of the flags — `--receiver --help` is a missing value, not a request for help.
   if (rest[0] === "--help" || rest[0] === "-h") return { stdout: JSON.stringify(describe(skill, name, command), null, 2), code: 0 };
 
+  // The propose-only setting, asked twice: by command before the flags are read, then by the flags given.
+  const refused = (error: string) => ({ stderr: JSON.stringify({ error, refused: "propose_only", command: name }, null, 2), code: 1 as const });
+  const refusal = (flags: string[]) => {
+    const why = proposeOnlyRefusal(name, flags);
+    return why === undefined ? undefined : refused(why);
+  };
   let args: Record<string, unknown>;
   try {
+    const refusedCommand = refusal([]);
+    if (refusedCommand) return refusedCommand;
     args = parseFlags(command, rest);
+    const refusedFlag = refusal(Object.keys(args).filter((k) => args[k] !== undefined));
+    if (refusedFlag) return refusedFlag;
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   }
   try {
     return { stdout: await command.handler(args as never), code: 0 };
   } catch (e) {
+    if (e instanceof PageRefused) return refused(e.message);
     // The handlers already mask endpoints (`guarded`); `fail` masks again so nothing printed by this
     // file can carry a keyed RPC URL, whatever a future handler forgets.
     return fail(e instanceof Error ? e.message : String(e));

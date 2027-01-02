@@ -18,6 +18,7 @@
  * transaction is built and checked here, and what landed is read from the chain (`solana.ts`). Both sign-in paths
  * prove the account the same way: the wallet signs a free sign-in message whose nonce is this flow's secret.
  */
+import { REPLACES_EARLIER } from "../disclosures.js";
 import { getAddress, isAddress, verifyMessage, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { CHAIN_INFO, makePublicClient, rpcUrlFromEnv, type SupportedChainId } from "../client.js";
@@ -211,7 +212,7 @@ export interface LegCore {
 }
 
 /** Serves the confirm page for one leg's core, until the leg settles, the operator stops it, or the time runs out. */
-async function serveConfirm(core: LegCore, total: () => number, ttlMs: number, deps: ConnectDeps) {
+async function serveConfirm(core: LegCore, account: string, total: () => number, ttlMs: number, deps: ConnectDeps) {
   const { done } = core;
   const handle = await serveOnce<LegCore["done"]>({
     mode: "confirm",
@@ -227,6 +228,7 @@ async function serveConfirm(core: LegCore, total: () => number, ttlMs: number, d
     assets: assets(),
     ports: connectPorts(),
     info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
+    sends: { step: () => (done.length < total() ? done.length : undefined), recorded: (step) => done.length > step, account, where: CHAIN_INFO[core.chainId as SupportedChainId].name },
     accept: async (body) => {
       const r = await core.accept(body["index"], body["hash"]);
       if (!r.ok) return r;
@@ -263,7 +265,7 @@ export function outcome(chainId: number, account: string, r: { result: Settled<L
           ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call — say so."
           : status === "stopped"
             ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator."
-            : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance` before any retry. Tell the operator why (reason).",
+            : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason).",
     },
     null,
     2,
@@ -441,7 +443,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
             ? "The transaction landed as confirmed. Report its signature to the operator; any `extra_transfer` is money the wallet moved besides the call — say so."
             : status === "stopped"
               ? "Stopped before the transaction landed as confirmed. Do not retry blindly: read `reason` and the transaction's `verified` and `detail`, check the account with `earn balance --chain solana`, and tell the operator."
-              : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance --chain solana` before any retry. Tell the operator why (reason).",
+              : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance --chain solana` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason).",
       },
       null,
       2,
@@ -558,8 +560,8 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
    * before; or, on an EVM chain, a vault the Tempora API lists, picked by its contract address or its ticker.
    */
   const solanaNamed = (vault: string | undefined, chain: string | undefined) => chain === "solana" || (vault !== undefined && listSolanaVaults().some((v) => v.symbol === vault));
-  const apiProduct = (m: McpClient, vault: string | undefined, chain: string | undefined): Promise<VaultProduct> =>
-    vaultProduct(m, vault, chain, listSolanaVaults().length > 0);
+  const apiProduct = (m: McpClient, vault: string | undefined, chain: string | undefined, exit: boolean): Promise<VaultProduct> =>
+    vaultProduct(m, vault, chain, listSolanaVaults().length > 0, exit);
 
   /**
    * The owner's calls to the API for one run: the sign-in page opens only if the API needs a sign-in, and only before
@@ -599,7 +601,8 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       {
         ...o,
         requestId: core.requestId,
-        ...(o.reason ? { reason: `${o.reason}; request ${core.requestId}: read it with ${read} before trying again` } : {}),
+        // With a transaction on record there is nothing to try again: only the request to read.
+        ...(o.reason ? { reason: `${o.reason}; request ${core.requestId}: read it with ${read}${core.done.length === 0 ? " before trying again" : ""}` } : {}),
         ...(o.status === "completed" ? {} : { next_step: `${String(o["next_step"])} Read the request with ${read}: the API says how each step landed.` }),
       },
       null,
@@ -623,7 +626,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       throw e;
     }
     await api.pageOpen({ ok: true });
-    const r = await serveConfirm(core, core.total, ttlMs, { ...deps, ...(open ? { open } : {}) });
+    const r = await serveConfirm(core, getAddress(session.account), core.total, ttlMs, { ...deps, ...(open ? { open } : {}) });
     await core.settle();
     return vaultOutcome(core, session, r);
   };
@@ -635,7 +638,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
    */
   const confirmVault = async (ask: VaultAsk, vault: string | undefined, chain: string | undefined, session: Session, receiver: Address, mode: Mode): Promise<string | Described> => {
     const owner = getAddress(session.account);
-    const leg = vaultLeg(await apiProduct(deps.mcp ?? mcpClient(), vault, chain), owner, ask);
+    const leg = vaultLeg(await apiProduct(deps.mcp ?? mcpClient(), vault, chain, ask.action === "withdraw"), owner, ask);
     if (mode.kind === "describe") return { digest: leg.digest, summary: leg.summary };
     if (mode.kind === "plan") {
       const plan = readPlan();
@@ -741,7 +744,8 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     {
       title: "Deposit through the connected wallet",
       description:
-        "A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an `ack` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (`verified`: `matched`, `extra_transfer`, `mismatch`, `reverted`, `unverified`). The result names the `requestId`; `earn request` reads it again. Run `earn quote --direction deposit` first. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+        "A deposit from the CONNECTED account. On an EVM chain the Tempora API prepares it (an approve of exactly the amount, then the deposit), and every step is checked by the client's own checks before the page may send it: the approval only to the vault's asset with the vault as spender, the deposit only into the vault paying the shares to the connected account, both for exactly the amount. Runs twice. Without --ack it opens NOTHING: it returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word (it names the vault's terms version and sha256, which the deposit sends), and an `ack` code. Only after the operator replies yes, run it again with --ack <code>: then the confirm page opens (after a sign-in page, only when the API needs one), and the operator confirms each step in their wallet, one at a time; each hash goes to the API, which says how it landed (`verified`: `matched`, `extra_transfer`, `mismatch`, `reverted`, `unverified`). The result names the `requestId`; `earn request` reads it again. Run `earn quote --direction deposit` first. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it." +
+        ` On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: { vault: vaultArg, chain: chainArg, amount_usdc: amountArg, receiver: receiverArg, ack: ackArg, plan: planCodeArg, leg: legArg },
     },
     async (args) => asText(await depositLeg(args, modeOf(args))),
@@ -752,7 +756,8 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     {
       title: "Withdraw through the connected wallet",
       description:
-        "A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like `connect deposit`: without --ack it opens NOTHING and returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from `earn balance`) exactly those shares; on Solana --all needs --shares_exact. Run `earn quote --direction withdraw` first. The second run returns the hash with `verified` as the API read it, and the `requestId`. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it.",
+        "A withdrawal for the CONNECTED account, paid to that same account. On an EVM chain the Tempora API prepares it and the step is checked before the page may send it: only from the vault, paid to and owned by the connected account, for exactly the amount. Runs twice, like `connect deposit`: without --ack it opens NOTHING and returns `needs_acknowledgement` with an `acknowledgement` to post to the operator word for word; only after their yes, run it again with --ack <code> and the confirm page opens. Pass --amount_usdc, or --all: on an EVM chain --all alone withdraws the whole position as it stands when the withdrawal runs, and with --shares_exact (copied verbatim from `earn balance`) exactly those shares; on Solana --all needs --shares_exact. Run `earn quote --direction withdraw` first. The second run returns the hash with `verified` as the API read it, and the `requestId`. As a leg of a plan the operator acknowledged with `connect plan`, run it with --plan <code> --leg <n> instead of --ack, exactly as the plan gave it." +
+        ` On an EVM chain, ${REPLACES_EARLIER}`,
       inputSchema: {
         vault: vaultArg,
         chain: chainArg,
@@ -818,7 +823,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
         chain = "solana";
         asset = target.vault.asset;
       } else {
-        const p = await vaultProduct(deps.mcp ?? mcpClient(), l.vault, undefined, listSolanaVaults().length > 0);
+        const p = await vaultProduct(deps.mcp ?? mcpClient(), l.vault, undefined, listSolanaVaults().length > 0, l.action === "withdraw");
         symbol = p.vault.vaultAddress;
         chain = chainOf(p).chain ?? p.vault.chain;
         asset = { symbol: p.tokens[0] ?? "the vault's asset", decimals: p.vault.assetDecimals };
@@ -899,7 +904,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     if (!a) throw new Error(`refused: leg ${leg.leg} was recorded without its arguments (a plan made by an older version); make the plan again with \`connect plan --legs\``);
     const owner = getAddress(session.account);
     if (!isAddress(a.receiver) || getAddress(a.receiver) !== owner) throw new Error(`refused: leg ${leg.leg} pays ${a.receiver}, which is not the connected account ${owner}`);
-    const p = listedVault(listed, a.vault, leg.chain, listSolanaVaults().length > 0);
+    const p = listedVault(listed, a.vault, leg.chain, listSolanaVaults().length > 0, leg.action === "withdraw");
     return vaultLeg(p, owner, { action: leg.action, amount_usdc: a.amount_usdc, all: a.all, shares_exact: a.shares_exact });
   };
 
@@ -996,11 +1001,12 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     // The vaults the API lists now, for the EVM legs: what each is described from again, and what the page shows.
     const evmPending = plan.legs.some((l) => !isSolana(l) && l.status === "pending");
     const listed = plan.legs.some((l) => !isSolana(l)) ? await vaultProducts(deps.mcp ?? mcpClient()) : [];
+    const earlier = plan.legs.some((l) => l.status !== "pending");
     const legDigest = (l: PlanLeg) => (isSolana(l) ? legSolana(l, solSession!).digest : legVault(l, session!, listed).digest);
     for (const l of plan.legs.filter((x) => x.status === "pending")) {
       if (legDigest(l) !== l.digest) {
         const who = isSolana(l) ? solSession!.account : account;
-        throw new Error(`refused: leg ${l.leg} is not what the operator acknowledged for the connected account ${who} (the account, an amount or a share balance changed); make a new plan with \`connect plan --legs\``);
+        throw new Error(`refused: leg ${l.leg} is not what the operator acknowledged for the connected account ${who} (the account, an amount or a share balance changed); ${earlier ? "an earlier leg already ran, so make a new plan only for what is left," : "make a new plan"} with \`connect plan --legs\``);
       }
     }
 
@@ -1012,7 +1018,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       if (!r.ok) {
         const why = "thrown" in r ? (r.thrown instanceof Error ? r.thrown.message : String(r.thrown)) : apiFailure("The Tempora API sign-in did not complete", r).message;
         await api.pageOpen({ ok: false, reason: why });
-        throw new Error(`${why} (no page opened for the plan and nothing was sent)`);
+        throw new Error(`${why} (no page opened for the plan and nothing was sent${earlier ? " by this run; an earlier leg already ran, so do not start the plan again: \`connect plan --status\` lists what each leg did" : ""})`);
       }
       await api.pageOpen({ ok: true });
     }
@@ -1049,6 +1055,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
 
     const serve = (secret: string, ports: readonly number[]) => serveOnce<"settled">({
       mode: "plan",
+      endsWithInfo: true,
       secret,
       ttlMs,
       ...(deps.cancelGraceMs !== undefined ? { cancelGraceMs: deps.cancelGraceMs } : {}),
@@ -1233,7 +1240,8 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
     {
       title: "One acknowledgement for several deposits and withdrawals",
       description:
-        'For a request that moves money in more than one vault (any mix of deposits and withdrawals, across chains): ONE acknowledgement for the whole plan instead of one per vault. Runs twice, like `connect deposit`. Pass --legs, e.g. "deposit tlCashPlusUSDC2B 25; withdraw tlCashPlusUSDC2C all" (each leg "deposit <vault> <amount>" or "withdraw <vault> <amount|all>"; on an EVM chain "all" withdraws the whole position when the leg runs, on Solana the share balance read now). Without --ack it opens NOTHING: every leg is built and checked as its own run would be, and it returns `needs_acknowledgement` with ONE `acknowledgement` covering every leg, to post to the operator word for word, and an `ack` code. Only after the operator replies yes, run it again with the same --legs and --ack <code>: that records the yes, opens nothing, and returns each leg\'s exact command. Then run `connect plan --run`: one signing page walks every leg in order, EVM and Solana legs alike (a leg can also run on a page of its own, as `connect deposit|withdraw … --plan <code> --leg <n>`, which is each leg\'s `command`). A leg that does not complete ends the plan. --status (alone) reports the plan\'s legs and their transactions. Each EVM and Solana leg needs that family\'s wallet connected; money lands only in the connected account.',
+        'For a request that moves money in more than one vault (any mix of deposits and withdrawals, across chains): ONE acknowledgement for the whole plan instead of one per vault. Runs twice, like `connect deposit`. Pass --legs, e.g. "deposit tlCashPlusUSDC2B 25; withdraw tlCashPlusUSDC2C all" (each leg "deposit <vault> <amount>" or "withdraw <vault> <amount|all>"; on an EVM chain "all" withdraws the whole position when the leg runs, on Solana the share balance read now). Without --ack it opens NOTHING: every leg is built and checked as its own run would be, and it returns `needs_acknowledgement` with ONE `acknowledgement` covering every leg, to post to the operator word for word, and an `ack` code. Only after the operator replies yes, run it again with the same --legs and --ack <code>: that records the yes, opens nothing, and returns each leg\'s exact command. Then run `connect plan --run`: one signing page walks every leg in order, EVM and Solana legs alike (a leg can also run on a page of its own, as `connect deposit|withdraw … --plan <code> --leg <n>`, which is each leg\'s `command`). A leg that does not complete ends the plan. --status (alone) reports the plan\'s legs and their transactions. Each EVM and Solana leg needs that family\'s wallet connected; money lands only in the connected account.' +
+        ` Each leg on an EVM chain starts its own request when it runs. ${REPLACES_EARLIER}`,
       inputSchema: {
         legs: z.string().optional().describe('the plan, in order: legs separated by ";", each "deposit <vault> <amount>" or "withdraw <vault> <amount|all>" — each vault by its contract address or its ticker, as `earn vaults` lists them; amounts the operator chose'),
         ack: ackArg,

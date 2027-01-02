@@ -38,6 +38,7 @@ Copy no number or list out of prose. Read it from the file that owns it.
 | the Tempora API's pinned address and call timeout, the signing page's and the watch's times, invest limits | `INVEST` in `src/config/invest.ts`; `TREASURY_API_URL` points at another deployment |
 | the kept Tempora API sign-in tokens (the one local file that holds a credential) | `src/connect/owner-tokens.ts` |
 | environment variables the package may read | the allowlist in `tests/boundary.unit.test.ts`; documented in [`../configuration.md`](../configuration.md) |
+| what each command and flag does under the propose-only setting | `registry/propose-only.json`, read by `src/propose-only.ts` |
 | the command list and flags | the `register(...)` calls in `src/earn/commands.ts`, `src/connect/commands.ts` and `src/invest/commands.ts`; `treasury <skill> --help` prints them |
 | the declared version | `package.json`; `scripts/check-versions.sh` lists every other declaration |
 | dependency and toolchain versions | `package.json` and `connect-page/package.json` with their lockfiles; see [`release/01-build-and-bundles.md`](release/01-build-and-bundles.md#pinned-versions) |
@@ -50,6 +51,7 @@ Copy no number or list out of prose. Read it from the file that owns it.
 | No import, process or environment variable outside the allowlist | `tests/boundary.unit.test.ts` (an AST analysis, with fixtures that must fail it). Never loosen it to make a change pass |
 | `treasury connect` and `earn prepare_*` put in front of a wallet only checked steps, for the connected account | on the EVM chains `checkSteps` in `src/earn/request.ts` and `src/connect/vault-request.ts`, see [`earn-api/01-the-api-path.md`](earn-api/01-the-api-path.md); on Solana `src/connect/gate-solana.ts`, see [`connect/02-gates.md`](connect/02-gates.md) |
 | A page opens only for what the operator was shown in the acknowledgement text | `checkAckDigest` and `checkPlanLeg` in `src/connect/ack.ts` |
+| Under `TREASURY_PROPOSE_ONLY` no page starts, and a command or flag missing from the list is refused | `run` in `src/cli.ts` and `serveOnce` in `src/connect/http.ts`, asserted by `tests/propose-only.unit.test.ts` |
 | A deposit response carries the vault's warning, from one place only | `commitsMoney` in `src/earn/commands.ts`, asserted by `tests/commands.unit.test.ts` |
 | Each chain's default ticker in config and the registry's `isDefault` agree, and the default address is that row's address | `defaultVault` in `src/registry.ts` throws on disagreement; `tests/registry.test.ts` holds the address map to the rows |
 | An EVM chain's default product is one the API knows, never replaced by another | `vaultProduct` in `src/earn/api.ts`, asserted by `tests/earn-api.unit.test.ts` |

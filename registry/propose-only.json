@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "commands": {
+    "earn_vaults": {"class": "read", "flags": {}},
+    "earn_terms": {"class": "read", "flags": {"--vault": "read", "--chain": "read"}},
+    "earn_status": {"class": "read", "flags": {"--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read"}},
+    "earn_quote": {"class": "read", "flags": {"--vault": "read", "--chain": "read", "--account": "read", "--amount_usdc": "read", "--direction": "read"}},
+    "earn_prepare_deposit": {"class": "prepare", "flags": {"--vault": "prepare", "--chain": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--terms_sha256": "prepare", "--receiver": "prepare"}},
+    "earn_prepare_withdraw": {"class": "prepare", "flags": {"--vault": "prepare", "--chain": "prepare", "--receiver": "prepare", "--account": "prepare", "--amount_usdc": "prepare", "--all": "prepare", "--shares_exact": "prepare"}},
+    "earn_submit": {"class": "refused", "flags": {"--request_id": "refused", "--step_id": "refused", "--tx_hash": "refused", "--nonce": "refused", "--from": "refused", "--block": "refused"}},
+    "earn_request": {"class": "read", "flags": {"--request_id": "read", "--tx_hash": "read", "--cancel": "refused"}},
+    "earn_balance": {"class": "read", "flags": {"--vault": "read", "--chain": "read", "--account": "read"}},
+    "connect_status": {"class": "refused", "flags": {}},
+    "connect_wallet": {"class": "refused", "flags": {"--chain": "refused"}},
+    "connect_disconnect": {"class": "refused", "flags": {}},
+    "connect_deposit": {"class": "refused", "flags": {"--vault": "refused", "--chain": "refused", "--amount_usdc": "refused", "--receiver": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused"}},
+    "connect_withdraw": {"class": "refused", "flags": {"--vault": "refused", "--chain": "refused", "--receiver": "refused", "--amount_usdc": "refused", "--all": "refused", "--shares_exact": "refused", "--ack": "refused", "--plan": "refused", "--leg": "refused"}},
+    "connect_plan": {"class": "refused", "flags": {"--legs": "refused", "--ack": "refused", "--status": "refused", "--run": "refused"}},
+    "invest_products": {"class": "read", "flags": {}},
+    "invest_balance": {"class": "read", "flags": {}},
+    "invest_deposit": {"class": "refused", "flags": {"--product": "refused", "--amount_usdt": "refused"}},
+    "invest_withdraw": {"class": "refused", "flags": {"--product": "refused", "--all": "refused"}},
+    "invest_request": {"class": "read", "flags": {"--request_id": "read", "--tx_hash": "read", "--cancel": "refused"}}
+  }
+}

@@ -11,10 +11,12 @@ the wallet is the owner's own.
 | `src/invest/api.ts` | the API's address (pinned in `src/config/invest.ts`, or `TREASURY_API_URL`), a keyless client, and `asOwner` / `withOwner`: one owner call with the kept token (`src/connect/owner-tokens.ts`), signing in again once when the API refuses it. `treasury earn` and `treasury connect` sign in through the same `withOwner` |
 | `src/invest/challenge.ts` | `checkChallenge`: the six-line sign-in message, every line checked, before the wallet signs it |
 | `src/invest/page.ts` | the local signing page's server side: one step at a time, each signature checked to be the owner's before the command sees it; once the page has ended, a step asked of it is refused at once |
+| `src/invest/terms.ts` | `portfolioTerms`: the fee and terms the page shows from a deposit's first signature on, and `invest products` lists |
 | `connect-page/src/invest.tsx` | the page's browser side: asks the wallet, and reads the page's time left before and after the gas estimate, refusing a step with under a minute left (`MIN_MS_LEFT`) |
 | `src/invest/flow.ts` | `ownerWallet` (the page, opened on first use) and `drive`, which carries a request through its steps |
 | `src/invest/deposit.ts` | the deposit's amount, its body, its check (`checkPortfolioDeposit`) and what the page shows for each step |
 | `src/invest/withdraw.ts` | the withdrawal's check (`checkPortfolioWithdrawal`), the smart account and holdings from the API's positions, the one chain read for idle USDT (`readIdleUsdt`, `withIdleUsdt`), and the EIP-712 domain type |
+| `src/invest/account.ts` | whose smart account it is: its address derived from the owner's, and its owner read from BNB Chain |
 | `src/invest/chain.ts` | BNB Chain's fixed facts: the USDT contract, its CAIP-19 id and the public RPC |
 | `src/invest/commands.ts` | the `invest` commands (`buildInvestCommands`; `treasury invest --help` lists them) |
 
@@ -47,14 +49,19 @@ When the wallet errs after it was asked to send, with no hash, the page says "no
 One or two steps: the enrolment signature when the wallet has no account on the portfolio yet, then the transfer.
 `checkPortfolioDeposit` holds the transfer to `transfer(smartAccount, amount)` on the USDT contract pinned in
 `src/invest/chain.ts`, exactly the amount asked, with no value; the enrolment to exactly 32 bytes. The enrolment is a hash
-nobody can read on its own, so the page says so. The smart account comes from the API: the check cannot vouch for
-it, and the API verifies on chain that the transfer left the owner's wallet for it.
+nobody can read on its own, so the page says so. The API names the smart account;
+before the transfer `assertMayReceive` (`src/invest/account.ts`) requires it to be one derived for the owner and, when
+it is on chain, still theirs.
+
+From the first signature on, the API sign-in included, the page shows the portfolio's fee and terms
+(`src/invest/terms.ts`), and what the provider can do: on the blockchain the partner's key can do more than trade; what
+keeps your funds in place is the partner's own systems and how it protects that key.
 
 ## The withdrawal
 
 Everything in the smart account, paid to the owner in USDT. The smart account and its holdings come from the API's
 positions (with one exception, [idle USDT](#idle-usdt-before-the-first-rebalance)); a request naming another smart
-account is refused. `checkPortfolioWithdrawal` holds every authorization
+account is refused. Before the request is made, `assertMayWithdraw` requires the account to be the owner's. `checkPortfolioWithdrawal` holds every authorization
 to the provider's form, on BNB Chain, debiting that account, paying the owner, settling in USDT, expiring within
 `INVEST.maxAuthorizationLifetimeSeconds`, matching its attached plan, and asking in total for no more of any asset
 than the account holds.

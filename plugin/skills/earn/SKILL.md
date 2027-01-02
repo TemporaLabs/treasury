@@ -54,8 +54,9 @@ are two ways in: through you, or in a browser at `https://app.temporalabs.com`. 
 **The EVM chains need no RPC setup.** On Base, Arbitrum One, Robinhood Chain, Ethereum and Monad, `earn` and
 `connect` read nothing from the chain themselves: every vault list, quote, balance and request goes to the Tempora
 API (`https://api.temporalabs.com`; `TREASURY_API_URL` points at another deployment, https only unless it is on this
-machine). The API reads the chain and prepares each step; treasury holds no vault or asset address for these chains
-and checks each step against the API's own record of the vault, so it catches a wrong step, not a wrong record.
+machine). The API reads the chain and prepares each step; treasury checks each step against the API's own record
+of the vault, so it catches a wrong step, not a wrong record. Only a withdrawal from a vault the API does not list is
+checked against the vault's row in treasury's own packaged list instead.
 `earn_status` with no `account` is the health check: `apiStatus` is `ok`, or `unreachable` with a `reason`. An
 unreachable API is a fault to report, never a verdict about the vault or the position.
 
@@ -213,7 +214,9 @@ where they apply:
    only), on Solana the Kamino vault when it is open. Report an empty set as the state it is, not a fault to work
    around, and read it from `earn_vaults` rather than assuming either way. Never propose a vault `earn_vaults` does
    not list: this client deposits only where the Tempora API (or, on Solana, its registry) says, and reaching
-   anywhere else is outside what it will build.
+   anywhere else is outside what it will build. **A vault that is not listed can still be left:** `earn_quote` with
+   `direction: withdraw`, `earn_prepare_withdraw` and `connect_withdraw` take it by its ticker or address, and say it is
+   not listed. Tell the operator that; it is not a fault, and no deposit can go there.
 3. **On a first deposit, present `earn_terms` and get an explicit acknowledgement.** The
    fund requires this on every distribution surface, and an agent talking to its
    operator is one. Show `terms.text` in full, with `disclosures`; do not paraphrase them into something friendlier.
@@ -252,6 +255,10 @@ where they apply:
    4. The deposit step waits until the approval is submitted. Run `earn_request --request_id <id>` until it is
       `ready`, then send it and `earn_submit` its hash the same way. Follow the envelope's `next_step`, which says this
       for the request in hand.
+
+   🔴 **Preparing again replaces an earlier request** of the same kind for this wallet and vault that was still unsigned,
+   even one prepared in another session. A transaction it already opened in a wallet can still be confirmed, and the money
+   would move twice: ask the operator first, and have them close any earlier signing page or wallet prompt.
 
    🔴 **Never send a step again because of a refusal.** A refused `earn_submit` names its code; the transaction may
    well have landed. Read the request with `earn_request` (by `--request_id`, or `--tx_hash`) and report what it
@@ -327,7 +334,7 @@ node "${CLAUDE_PLUGIN_ROOT}/dist/treasury.mjs" connect deposit --vault <vault> -
 4. Read `status` first. `completed`: every step landed. `stopped`: it ended early; read `reason` and the last transaction's `detail`.
    `not_reported`: no transaction came back, which is not proof none was sent — a wallet error after the send was
    asked for is "not confirmed sent" — so read the request (`earn_request`, by the `requestId` the result names) and
-   `earn balance` before any retry. Report every `hash` and its `verified`, as the API read the chain. `extra_transfer`
+   `earn balance` before any retry, or any other deposit, withdrawal or plan. Report every `hash` and its `verified`, as the API read the chain. `extra_transfer`
    means the wallet also moved money besides the step (`alsoMoved`, often its own gas fee in USDC): say so. Anything
    else that is not `matched`: stop, check `earn balance`, tell the operator.
 
@@ -454,6 +461,8 @@ you do it, and here is why the key stays with you."
 
 ## What this skill will not do
 
+- **Get around `TREASURY_PROPOSE_ONLY`.** An answer with `"refused": "propose_only"`, or one saying no page was opened
+  because of it, is the operator's own setting: say so, prepare and explain, and never unset it or ask them to connect.
 - **Hold a key, sign, or send.** If the operator asks you to "just do it", answer with the hand-off above: `connect`
   when there is a browser here; otherwise the steps are prepared, what each one does, and the terminal commands to
   send them. The two that bite: send only a `ready` step, one at a time, in order, from the connected wallet, and

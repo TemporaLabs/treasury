@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
 import { PAGE_CSP } from "../src/connect/page.js";
 import { CHAIN_INFO } from "../src/client.js";
+import { rejected } from "../connect-page/src/declined.js";
 import { BNB_INFO } from "../src/invest/chain.js";
 
 /**
@@ -38,6 +39,11 @@ const code = files
   .join("\n");
 
 describe("the connect page's source", () => {
+  it("imports the wallet library's main and Solana entries only", () => {
+    const from = [...code.matchAll(/["'](@privy-io\/[^"']+)["']/g)].map((m) => m[1]!);
+    expect([...new Set(from)].sort()).toEqual(["@privy-io/react-auth", "@privy-io/react-auth/solana"]);
+  });
+
   it("control: the scan reads the page", () => {
     expect(files.map((f) => relative(dir, f))).toContain("main.tsx");
     expect(main).toContain("eth_sendTransaction");
@@ -92,6 +98,13 @@ describe("the connect page's source", () => {
     expect(send).not.toMatch(/\bask\.(to|data)\b/);
   });
 
+  it("the invest view shows a step's terms, every line, above the button that asks the wallet", () => {
+    expect(invest).toMatch(/\{shown\?\.terms && !phase\.done && \(/);
+    const terms = invest.search(/shown\.terms\.map\(\(t, i\) => \(\s*<li key=\{i\}>\{t\}<\/li>\s*\)\)/);
+    expect(terms).toBeGreaterThan(0);
+    expect(terms).toBeLessThan(invest.indexOf('"Sign in wallet"'));
+  });
+
   it("the invest view never says a transfer was not sent once the wallet was asked to send it", () => {
     // `sending` is set on the line before the send, and an error after it, with no hash, is "not confirmed sent".
     expect(invest).toMatch(/sending = true;\n\s*hash = \(await provider\.request\(\{ method: "eth_sendTransaction"/);
@@ -141,6 +154,16 @@ describe("the connect page's source", () => {
       const afterSwitch = send.slice(send.indexOf("switchChain"), send.indexOf("eth_sendTransaction"));
       expect(afterSwitch).toMatch(/msLeft \?\? 0\) < 60_000|msLeft < 60_000/);
     }
+  });
+
+  it("the plan view reads again, just before the send, that this is still the step to send", () => {
+    const send = sendBody(plan, "async (leg: LegView, _call: PlanCall, index: number, chainId: number)");
+    const last = send.slice(send.indexOf("eth_estimateGas"), send.indexOf('stage = "send"'));
+    expect(last).toMatch(/const left = await readInfo\(\);\n\s*if \(left === "gone"\) throw [^\n]*\n\s*if \(left\.current\?\.leg !== leg\.leg \|\| left\.current\.next !== index\) throw /);
+  });
+
+  it("the plan view asks for no further step of a leg that has finished", () => {
+    expect(plan).toMatch(/r = await sendCall\(leg, step\.calls\[i\]!, i, step\.chainId\);\n\s*if \(!r \|\| r\["stop"\] \|\| r\["finished"\]\) break;/);
   });
 
   it("the confirm and plan views never say a step was not sent once the wallet was asked: it is 'not confirmed sent'", () => {
@@ -275,5 +298,111 @@ describe("the page's Content-Security-Policy", () => {
     });
     expect(directives.get("script-src")).not.toContain("'unsafe-inline'");
     expect(PAGE_CSP).not.toContain("'unsafe-eval'");
+  });
+});
+
+describe("once the wallet has returned a hash", () => {
+  it("every page says not to send it again", () => {
+    const said = [...code.matchAll(/`[^`]*[Ss]ent, but not (?:confirmed|recorded) here[^`]*`/g)].map((m) => m[0]);
+    expect(said).toHaveLength(4);
+    for (const t of said) expect(t).toContain("Do not send it again: look it up first.");
+  });
+});
+
+describe("a step stopped before the wallet is asked", () => {
+  it("the confirm page never says to run the command again once an earlier step was sent", () => {
+    const main = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", "main.tsx"), "utf8");
+    const at = main.indexOf("const goBack = next > 0 ?");
+    const view = main.slice(at, main.indexOf("const cancel = async", at));
+    expect(at).toBeGreaterThan(0);
+    expect([...view.matchAll(/; \$\{goBack\}`/g)]).toHaveLength(2);
+    // The words stand only where no earlier step was sent: in `goBack`, and in the "not confirmed sent" text.
+    for (const m of view.matchAll(/run(?:ning)? the command again/g)) expect(view.slice(Math.max(0, m.index - 130), m.index)).toMatch(/next > 0 \?/);
+  });
+});
+
+describe("a page whose command has ended, or a plan already under way", () => {
+  it("never says to run the command again, or that nothing was sent", () => {
+    expect([...code.matchAll(/throw new Error\(GONE\)/g)]).toHaveLength(3);
+    expect(code).not.toMatch(/this page has expired; run/);
+    expect(code).not.toMatch(/Run the command again from your agent/);
+    const plan = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", "plan.tsx"), "utf8");
+    expect([...plan.matchAll(/Nothing has been sent\./g)]).toHaveLength(1);
+    expect(plan).toMatch(/legs\.some\(\(l\) => l\.txs\.length > 0\) \? "What was already sent[^"]*" : legs\.some\(\(l\) => l\.status !== "pending"\) \? "How each earlier step ended[^"]*" : "Nothing has been sent\."/);
+  });
+});
+
+describe("the wallet is asked for a transaction once", () => {
+  it.each([
+    ["main.tsx", "if (!(await takeAsk(next))) return setAsked(true)", 'method: "eth_sendTransaction"'],
+    ["main.tsx", "if (!(await takeAsk(0))) return setAsked(true)", "await signAndSendTransaction("],
+    ["invest.tsx", "if (!(await takeAsk(index))) return setMine(-1)", 'method: "eth_sendTransaction"'],
+  ])("%s takes the ask (%s) before the wallet's one send", (file, take, send) => {
+    const src = readFileSync(join(import.meta.dirname, "..", "connect-page", "src", file), "utf8");
+    expect(src.split(take)).toHaveLength(2);
+    expect(src.split(send)).toHaveLength(2);
+    expect(src.indexOf(take)).toBeLessThan(src.indexOf(send));
+  });
+});
+
+describe("only a decline frees the ask", () => {
+  it("each view gives it back for a decline alone, or on Solana before the wallet was asked", () => {
+    const calls = [...code.matchAll(/[^\n;{}]*(?:\n\s*)?await giveBackAsk\([^)]*\)/g)].map((m) => m[0].replace(/\s+/g, " ").trim());
+    expect(calls.sort()).toEqual([
+      'if (rejected(e) && sending) await giveBackAsk(index)',
+      'if (stage === "send") await giveBackAsk(next)',
+      'if (took && (stage === "prepare" || rejected(e))) await giveBackAsk(0)',
+    ]);
+    expect(code).toMatch(/if \(rejected\(e\)\) \{\s*if \(stage === "send"\)\s*await giveBackAsk\(next\)/);
+  });
+
+  it.each<[unknown, boolean]>([
+    [{ code: 4001, message: "no" }, true],
+    [{ code: "ACTION_REJECTED" }, true],
+    [new Error("User rejected the request."), true],
+    [new Error("MetaMask Tx Signature: User denied transaction signature."), true],
+    [new Error("The user canceled the request"), true],
+    [new Error("The node rejected the request: already known"), false],
+    [new Error("request rejected by the RPC"), false],
+    [new Error("superuser rejected"), false],
+    [new Error("Internal error"), false],
+  ])("%o reads as a decline: %s", (e, no) => expect(rejected(e)).toBe(no));
+
+  it("a failure to note the ask is never told as the wallet's own", () => {
+    expect(main).toMatch(/stage = "take";\s*if \(!\(await takeAsk\(next\)\)\)/);
+    expect(main).toMatch(/if \(stage === "take"\) return setPhase\(\{ text: `Not sent: /);
+  });
+
+  it("a cancel with a request perhaps open in the wallet never says that nothing more will be sent", () => {
+    expect(code).not.toMatch(/text: "Cancelled\. Nothing more/);
+    expect(code.match(/cancelledText\("Nothing more/g)).toHaveLength(3);
+  });
+});
+
+describe("declining in the wallet", () => {
+  it("says only that this one was not sent, on every page: an earlier one may have been", () => {
+    const branches = [...code.matchAll(/if \(rejected\(e\)\)(?: \{[^}]*\{[^}]*\}[^}]*\}|[^;]*;)/g)].map((m) => m[0]);
+    expect(branches).toHaveLength(4);
+    for (const b of branches) {
+      expect(b).toMatch(/You declined this (?:step|transaction) in your wallet, so it was not (?:signed or )?sent\./);
+      expect(b).not.toMatch(/nothing (?:was|is)/i);
+    }
+    expect(code).not.toMatch(/· nothing sent/);
+  });
+});
+
+describe("the built connect page", () => {
+  const built = readFileSync(join(import.meta.dirname, "..", "dist", "connect-page.js"), "utf8");
+
+  // Text that survives minifying. The wallet library's fund sign-up is opened only by its own entry, which reports these.
+  it("does not carry the opener of the wallet library's fund sign-up", () => {
+    for (const mark of ["sdk_tmmf_flow_started", "Existing tMMF flow in progress"]) expect(built).not.toContain(mark);
+  });
+
+  // The page uses no zod: a change that brings it in fails here.
+  it("carries no zod code", () => {
+    const zod = readFileSync(join(import.meta.dirname, "..", "node_modules", "zod", "v4", "core", "errors.js"), "utf8");
+    expect(zod).toContain("ZodError"); // the mark is zod's own
+    for (const mark of ["ZodError", "invalid_type"]) expect(built).not.toContain(mark);
   });
 });

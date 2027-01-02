@@ -8,6 +8,7 @@
  * redeem only from the vault, paid to and owned by the owner, for exactly the amount asked. A step the API has not
  * prepared yet (`waiting`) has nothing to send, and says when it will.
  */
+import { ownerRunsIt } from "../propose-only.js";
 import { checkSteps, type Request, type VaultIntent } from "@temporalabs/client";
 import { decodeFunctionData, formatUnits, type Address, type Hex } from "viem";
 import { erc4626Abi } from "../abi/erc4626.js";
@@ -45,14 +46,16 @@ type Next = { kind?: unknown; stepId?: unknown; generation?: unknown; reason?: u
 /**
  * The one step that may be sent now, or why none may. The API decides: a step is sent only when `next` says send that
  * step, ready, at that generation. Any other decision sends nothing, and a kind this client does not know sends nothing
- * either. An answer without `next` is held to the request's and the step's own expiry instead. `checkSteps` holds a
+ * either. An answer without `next` sends nothing. `checkSteps` holds a
  * step's shape to the intent; this holds the request's lifecycle.
  */
 export type Offer = { send: Step; why?: undefined } | { send: null; why: string };
-export function offerOf(r: Request, now: number): Offer {
+export function offerOf(r: Request): Offer {
   const rid = r.requestId;
   const read = `read the request again with \`treasury earn request --request_id ${rid}\``;
-  const again = `start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
+  // A step whose transaction is on record is looked up before anything is started again.
+  const hash = r.steps.map((s) => (s as { verification?: { hash?: unknown } }).verification?.hash).filter((h) => typeof h === "string").at(-1);
+  const again = `first check ${hash !== undefined ? `what transaction ${String(hash)} did` : "the wallet's activity for a step already sent"}; only then start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
   if (FINAL_STATES.includes(r.state)) return { send: null, why: `Request ${rid} is ${r.state}: there is nothing more to send for it.` };
   const next = (r as { next?: Next }).next;
   const ready = (id: unknown) => r.steps.find((s) => s.stepId === id && s.state === "ready" && payloadOf(s) !== undefined);
@@ -70,12 +73,12 @@ export function offerOf(r: Request, now: number): Offer {
       case "hand_back":
         return {
           send: null,
-          why: `Do not send step ${String(next.stepId)} again: it may already have been sent. Hand back the hash of the transaction that carries it with \`treasury earn submit --request_id ${rid} --step_id ${String(next.stepId)} --tx_hash <its hash>\`.`,
+          why: `Do not send step ${String(next.stepId)} again: it may already have been sent. Hand back the hash of the transaction that carries it with \`treasury earn submit --request_id ${rid} --step_id ${String(next.stepId)} --tx_hash <its hash>\`${ownerRunsIt()}.`,
         };
       case "done":
         return { send: null, why: `Request ${rid} is done: there is nothing more to send for it.` };
       case "failed":
-        return { send: null, why: `Request ${rid} failed${typeof next.reason === "string" ? `: ${next.reason}` : ""}. Nothing more is sent for it; ${read}.` };
+        return { send: null, why: `Request ${rid} failed${hash === undefined && typeof next.reason === "string" ? `: ${next.reason}` : ""}. Nothing more is sent for it; ${read}.` };
       case "cancelled":
         return { send: null, why: `Request ${rid} was cancelled${next.sent === true ? " after a step was sent" : ""}: there is nothing more to send for it.` };
       case "expired":
@@ -84,11 +87,8 @@ export function offerOf(r: Request, now: number): Offer {
         return { send: null, why: `The API answered with a next action this client does not know (${String(next.kind)}): nothing is sent; read the request again with \`treasury earn request --request_id ${rid}\`.` };
     }
   }
-  const s = r.steps.find((x) => x.state === "ready" && payloadOf(x) !== undefined);
-  if (!s) return { send: null, why: `Nothing to send now: ${read} until a step is \`ready\`.` };
-  const lapsed = (iso: string | undefined) => iso !== undefined && !(Date.parse(iso) > now);
-  if (lapsed(r.expiresAt) || lapsed(payloadOf(s)!.expiresAt)) return { send: null, why: `Request ${rid} ran out before step ${s.stepId} was sent; nothing more is sent for it. To go on, ${again}.` };
-  return { send: s };
+  // `ready` alone never sends a step: a step the wallet may already have sent can read `ready` too.
+  return { send: null, why: `The API did not say what comes next for request ${rid}: nothing is sent; ${read}.` };
 }
 
 /** A checked call in plain words, read from its own calldata, never from the API's words. */
@@ -157,7 +157,7 @@ export function checkedSteps(r: Request, p: VaultProduct, intent: VaultIntent, o
   if (!c.ok) {
     throw new Error(
       `refused${c.step !== null ? ` (step ${c.step + 1} of ${r.steps.length})` : ""}: ${c.reason}. Nothing from request ${r.requestId} is handed out to sign; ` +
-        `cancel it with \`treasury earn request --request_id ${r.requestId} --cancel\``,
+        `cancel it with \`treasury earn request --request_id ${r.requestId} --cancel\`${ownerRunsIt()}`,
     );
   }
   return r.steps.map((s) => stepOut(s, p, s === offer.send));
@@ -176,8 +176,8 @@ export function nextStep(r: Request, p: VaultProduct, owner: Address, prepared: 
   const ready = offer.send;
   const later = r.steps.filter((s) => s !== ready && s.state === "waiting");
   return (
-    `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. ` +
-    `Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`.` +
+    `Send step ${ready.stepId}, and only it, from the connected wallet (${owner}) on ${where}, following \`signer_rules\`. If it was already sent, do not send it again: submit its hash. ` +
+    `Then run \`treasury earn submit --request_id ${rid} --step_id ${ready.stepId} --tx_hash <its transaction hash>\`${ownerRunsIt()}.` +
     (later.length > 0
       ? ` Step ${later.map((s) => s.stepId).join(", ")} is prepared after that: read the request with \`treasury earn request --request_id ${rid}\` until it is \`ready\`, then send it and submit its hash the same way.`
       : "") +
@@ -191,9 +191,10 @@ export function nextStep(r: Request, p: VaultProduct, owner: Address, prepared: 
  * sends, not precautions (2026-09-13 and 2026-09-14, Base).
  */
 export const SIGNER_RULES = [
+  "Before the first step, check that no signing page or wallet prompt from an earlier request for the same vault is still open. Confirmed as well as this one, it would move the money twice.",
   "Send each step on the chain the envelope's `chainId` names, and on no other: check the signer's network before signing. Sent on a different chain, a step can be mined there without doing anything — the approve or the deposit never happened, and gas was still spent.",
   "Send only a step that is `ready`, one at a time, in order, from the connected wallet. A `waiting` step has nothing to send yet.",
   "Set the nonce explicitly from eth_getTransactionCount(account, \"pending\") immediately before each send. A load-balanced RPC can hand a signing library a stale nonce, and the send is then rejected as \"nonce too low\" (measured 2026-09-14, mainnet.base.org).",
   "Wait for each receipt before sending the next step, and poll for it on a provider that serves receipts: a public endpoint may refuse eth_getTransactionReceipt (measured 2026-09-14, publicnode). A failed receipt poll does not mean the transaction failed.",
-  "If a send or receipt poll fails for any reason other than an on-chain revert, read the account's nonce on a DIFFERENT provider before re-sending. A nonce that moved means the transaction was accepted; re-sending it would repeat the deposit or withdrawal. Submit the hash you have with `treasury earn submit` instead.",
+  "If a send or receipt poll fails for any reason other than an on-chain revert, read the account's nonce on a DIFFERENT provider before re-sending. A nonce that moved means the transaction was accepted; re-sending it would repeat the deposit or withdrawal. Submit the hash you have with `treasury earn submit` instead (under TREASURY_PROPOSE_ONLY, the owner runs that one with the setting off).",
 ] as const;

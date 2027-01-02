@@ -110,8 +110,8 @@ describe("the test-vault warning travels with money-committing responses, and on
     const src = readFileSync(new URL("../src/earn/commands.ts", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     const writers = src.split("\n").filter((l) => /\bwarnings?:/.test(l)).map((l) => l.trim());
     expect(writers).toEqual([
-      "const commitsMoney = (vault: Pick<VaultEntry, \"warning\"> | Pick<Product, \"warnings\">) => (\"warnings\" in vault ? { warnings: vault.warnings } : { warning: vault.warning });",
-      "warnings: p.warnings,",
+      "const commitsMoney = (vault: Pick<VaultEntry, \"warning\"> | Pick<Product, \"warnings\">) => (\"warnings\" in vault ? { warnings: warningsOf(vault) } : { warning: vault.warning });",
+      "warnings: warningsOf(p),",
     ]);
   });
 

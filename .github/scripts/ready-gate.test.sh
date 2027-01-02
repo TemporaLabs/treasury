@@ -32,6 +32,8 @@ expect "types skipped fails"                           1 false yes "$(all succes
 expect "cli-exit cancelled fails"                      1 false yes "$(all success success cancelled success)"
 expect "attest skipped while the package is present"   1 false yes "$(all success success success skipped)"
 expect "attest skipped, no package in the tree"        0 false no  '{"quick":{"result":"success"},"check":{"result":"success"},"types":{"result":"success"},"cli-exit":{"result":"success"},"attest":{"result":"skipped"}}'
+expect "attest skipped, no answer on the package"       1 false "" "$(all success success success skipped)"
+expect "attest skipped, a garbled answer on the package" 1 false error "$(all success success success skipped)"
 expect "attest skipped, no package, but check failed"  1 false no  '{"quick":{"result":"success"},"check":{"result":"failure"},"types":{"result":"success"},"cli-exit":{"result":"success"},"attest":{"result":"skipped"}}'
 expect "a heavy job dropped from needs"                1 false yes "{\"quick\":$ok,\"check\":$ok,\"types\":$ok,\"attest\":$ok}"
 expect "quick failed"                                  1 false yes "{\"quick\":{\"result\":\"failure\"},\"check\":$ok,\"types\":$ok,\"cli-exit\":$ok,\"attest\":$ok}"

@@ -4,6 +4,60 @@ All notable changes to Agent Treasury are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 Pre-1.0, minor versions may change tool names, schemas and behaviour.
 
+## [Unreleased]
+
+### Added
+- **A propose-only setting, `TREASURY_PROPOSE_ONLY=1`.** Treasury then reads, quotes and prepares unsigned steps, and
+  refuses every `connect` command, `earn submit`, `invest deposit`, `invest withdraw`, `--cancel` on a request, and any
+  page. A value other than `1`, `0` or nothing refuses every command. See
+  [configuration](docs/configuration.md#propose-only).
+
+### Fixed
+- **A withdrawal no longer needs its vault to be listed.** When the Tempora API does not list a vault this client knows, because
+  it is parked or its status could not be read, `earn quote --direction withdraw`, `earn prepare_withdraw`, `connect withdraw`
+  and a plan's withdraw leg still work, with every check unchanged, and say so. Deposits stay refused.
+- **After a transaction is sent, and until the chain shows that it failed, no message from a command reads as leave to send it
+  again.** When the API does not record it, or gives no answer, the message says so, gives the API's error code, and says not to send the transaction again. A wait the
+  API asks for is for handing over the same hash. `invest deposit` names the sent transaction whatever stops it afterwards,
+  and the signing pages say the same once your wallet has sent.
+- **Your wallet is asked for each transaction once.** Reloading a signing page, or opening it in a second tab, while your
+  wallet was still asking could ask for the same transaction again, and approving both sent it twice. Now only the tab that
+  asked can ask again, and only after you decline. If a command stops before your wallet answers, the next signing page tells
+  you to check your wallet's activity first, and asks for nothing until you say that the earlier one was not sent. If it was
+  sent, say that you have dealt with it, and run the command again if you still want this one. This covers `connect deposit`,
+  `connect withdraw` and `invest deposit`; `connect plan` keeps its own record, for one plan at a time.
+- **A deposit that has completed is always shown as completed.**
+- **Only your own decline counts as one.** Another refusal, such as a node rejecting the request, now says that the transaction
+  may have been sent.
+- **A step is sent only when the API says to send it next**, never because it reads `ready`.
+- **Declining in the wallet says that this step was not sent**, not that nothing was: an earlier one may have been.
+- **A vault the API lists without a warning of its own is shown as a test vault** in `earn vaults` and before a deposit, as
+  `connect` already did.
+
+### Changed
+- **`@temporalabs/client` 0.2.7**, pinned exactly (was 0.2.6). Every client call Treasury makes is unchanged.
+- **Every command that prepares a deposit or a withdrawal now says that it replaces an earlier one still waiting to be
+  signed**, and to close any earlier signing page or wallet prompt first: a transaction already open there can still be
+  confirmed.
+- **`invest withdraw` checks every authorization against the portfolio its request names**, from the first answer to the
+  last, and refuses a request that names none.
+- **`invest withdraw` counts what you have already signed.** Each check before a signature now adds the authorizations signed
+  earlier in the same withdrawal, so together they never ask for more of a holding than your account held at the start. If a
+  withdrawal ends without completing after a signature was handed over, the answer and the page say until when it may still
+  be used, and to wait for that before starting another.
+- **`invest deposit` and `invest withdraw` no longer print signatures.** `acted` still lists each step, and the hash of a
+  transfer.
+- **`invest deposit` and `invest withdraw` check the smart account's owner before a transfer or an authorization.** The
+  account must be one made for the connected wallet and, when it is on chain, still owned by it. See the
+  [security model](docs/security-model.md).
+- **A portfolio's fee and terms are shown before anything is signed.** `invest deposit` shows them on the signing page
+  from the first signature on, and `invest products` lists them as `terms`. A deposit is refused when the terms cannot be
+  read, set no trading fee, or confirm a platform fee without its amount.
+- **`invest deposit` stopped after the enrolment was signed now says that it was signed**, and that no USDT was sent when
+  the wallet was never asked for the transfer.
+- **The text shown before a vault deposit now says that a fee can be added or changed without notice.** Until now only
+  the documentation said so.
+
 ## [v0.2.1] - 2026-12-24
 
 ### Fixed

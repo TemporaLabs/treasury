@@ -3,7 +3,8 @@
 > **Scope.** The `earn` and `connect` commands do not read an EVM chain themselves: they go through the Tempora API
 > ([`../earn-api/`](../earn-api/README.md)), which lists the vaults, reads positions and quotes, prepares every step
 > and reads how it landed. What this topic covers is the read-only client `src/client.ts` builds for those chains.
-> `invest withdraw` also reads one balance from BNB Chain, with a client of its own
+> `invest` makes two reads of its own on BNB Chain: the smart account's owner, before a deposit's transfer and before a
+> withdrawal, and the idle USDT of an account that has not yet rebalanced
 > ([`../invest/`](../invest/01-steps-and-checks.md#idle-usdt-before-the-first-rebalance)).
 
 `src/client.ts` describes the chains `earn` has vaults on and builds a read-only viem client. Two things use it: `connect

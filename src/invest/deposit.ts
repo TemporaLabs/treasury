@@ -7,9 +7,8 @@
  * the USDT contract pinned here (never one the API names), for exactly the amount asked, and pays the smart account the
  * request names, with no value attached. The enrolment signature is 32 bytes and nothing else.
  *
- * What this cannot check: the smart account itself is the API's word (it is opened by the enrolment, and only the
- * portfolio provider knows it). The transfer still pays exactly that account, and the API verifies on chain that it
- * left the owner's wallet for it.
+ * The check here holds the transfer to the smart account the request names. That the account is the owner's is checked
+ * in `account.ts`, right before the wallet is asked to send.
  */
 import { checkPortfolioDeposit, type Request } from "@temporalabs/client";
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem";
@@ -53,11 +52,11 @@ export function checkDeposit(r: Request, raw: bigint) {
 export function prepareDeposit(r: Request, s: Request["steps"][number], raw: bigint, product: string): Prepared {
   const p = (s as { payload?: { bytes?: string; to?: string; data?: string } }).payload ?? {};
   if (s.kind === "sign_message") {
-    if (typeof p.bytes !== "string" || !p.bytes.startsWith("0x")) throw new Error("refused: the enrolment step carries no code to sign; nothing was signed or sent");
+    if (typeof p.bytes !== "string" || !p.bytes.startsWith("0x")) throw new Error("refused: the enrolment step carries no code to sign, so nothing is offered to sign for it");
     return {
       view: {
         title: "Open your Smart Growth account",
-        description: `Your wallet signs once to open your own account on ${product}. Nothing moves with this signature.`,
+        description: `Your wallet signs once to open your own account on ${product}. This step sends no USDT.`,
         facts: [
           { label: "Portfolio", value: product },
           { label: "What you sign", value: p.bytes },
@@ -68,7 +67,7 @@ export function prepareDeposit(r: Request, s: Request["steps"][number], raw: big
       ask: { kind: "sign_bytes", bytes: p.bytes as Hex },
     };
   }
-  if (typeof p.data !== "string" || !p.data.startsWith("0x")) throw new Error("refused: the transfer step carries no calldata; nothing was signed or sent");
+  if (typeof p.data !== "string" || !p.data.startsWith("0x")) throw new Error("refused: the transfer step carries no calldata, so nothing is sent for it");
   return {
     view: {
       title: "Send USDT to your Smart Growth account",

@@ -5,6 +5,7 @@
  * asks for one. `fetch` itself is replaced by one that records and refuses, so a request that went anywhere but the
  * stand-ins fails the test that made it.
  */
+import { PageRefused } from "../src/propose-only.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ import { writeSession } from "../src/connect/session.js";
 import { EARN } from "../src/config/earn.js";
 import { DISCLOSURES } from "../src/disclosures.js";
 import { getVault, listSolanaVaults } from "../src/registry.js";
+import { withNext } from "./fixtures/next.js";
 import { productLookup } from "./fixtures/api.js";
 import { asDotted } from "./fixtures/dotted.js";
 
@@ -124,7 +126,7 @@ function mcp(log: Log, handlers: Partial<Record<string, (input: any) => unknown>
       const h = handlers[name] ?? (name === "products" ? () => ({ products: LISTED }) : undefined);
       if (!h) throw new Error(`unexpected call ${name}`);
       const v = h(input) as any;
-      return v && v.ok === false ? v : ok(v);
+      return v && v.ok === false ? v : ok(withNext(v, NOW));
     },
   }));
 }
@@ -160,6 +162,7 @@ function wallet(log: Log): OwnerWallet {
     },
     finish: async (o) => void log.push(`wallet:finish:${o.ok}`),
     url: () => undefined,
+    showTerms: () => undefined,
   };
 }
 
@@ -233,6 +236,15 @@ describe("earn vaults", () => {
     expect(depositable).not.toContain(ARB_VAULT);
   });
 
+  it.each([["none", []], ["only blanks", [" "]]])("a vault the API lists with %s of its own is still shown as a test vault, there and before a deposit", async (_n, warnings) => {
+    const log: Log = [];
+    const bare = vault(BASE_ID, 8453, BASE_VAULT, { warnings });
+    const over = { products: () => ({ products: [bare] }), product: () => bare, deposit: () => req({ steps: [approveStep(), waitingStep("s2", "s1")] }) };
+    const said = [DISCLOSURES.items[0]];
+    expect((await run(log, mcp(log, over), "earn_vaults", {})).vaults[0].warnings).toEqual(said);
+    expect((await run(log, mcp(log, over), "earn_prepare_deposit", { amount_usdc: "25", terms_sha256: TERMS_SHA })).warnings).toEqual(said);
+  });
+
   it("shows no product id anywhere: not as a field, not as a value", async () => {
     const log: Log = [];
     const raw = await commands(log, mcp(log))["earn_vaults"]!.handler({} as never);
@@ -303,9 +315,9 @@ describe("which vault a call is about", () => {
   it("a chain whose default the API does not list is refused, never served by another vault on it", async () => {
     const log: Log = [];
     await expect(fails(log, mcp(log), "earn_status", { chain: "ethereum" })).rejects.toThrow(
-      new RegExp(`default vault on ethereum \\(${EARN.defaultVaultAddressByChain.ethereum}\\) is not listed by the Tempora API`),
+      /^refused: the Tempora API does not list tlCashPlusUSDC2E now: .* takes no deposits/,
     );
-    await expect(fails(log, mcp(log), "earn_status", { chain: "robinhood" })).rejects.toThrow(/default vault on robinhood .* not listed/);
+    await expect(fails(log, mcp(log), "earn_status", { chain: "robinhood" })).rejects.toThrow(/^refused: the Tempora API does not list tlCashPlusUSDG2D now/);
   });
 
   it("a default the API answers with a vault on another chain is refused, named or not", async () => {
@@ -325,8 +337,8 @@ describe("which vault a call is about", () => {
     expect(err).toMatch(new RegExp(`the Tempora API knows no vault "${unknown}"`));
     expect(err).toContain(`tlCashPlusUSDC2B (base), tlCashPlusUSDC2 (base), tlCashPlusUSDC2C (arbitrum), pubUSDC (ethereum)`);
     expect(await refusal(log, { vault: unknown, chain: "base" })).toMatch(/the vaults the Tempora API lists on base: tlCashPlusUSDC2B, tlCashPlusUSDC2$/);
-    // A ticker for a vault the API does not list: refused the same way.
-    expect(await refusal(log, { vault: "tlCashPlusUSDC2E" })).toMatch(/the Tempora API knows no vault "tlCashPlusUSDC2E"/);
+    // A ticker of the registry's for a vault the API does not list: refused, with the way out of it.
+    expect(await refusal(log, { vault: "tlCashPlusUSDC2E" })).toMatch(/the Tempora API does not list tlCashPlusUSDC2E now: .*A withdrawal is still possible/);
     for (const id of PRODUCT_IDS) expect(err).not.toContain(id);
   });
 
@@ -630,6 +642,38 @@ describe("the sign-in", () => {
     expect(audiences).toEqual(["both"]);
     expect(readOwnerToken(tokenKeyFor(OWNER), NOW)).toBe("tok-new");
   });
+
+  it("a sign-in the owner cancels while a hash is handed back still says not to send the transaction again", async () => {
+    rmSync(join(home, "owner-tokens.json"), { force: true });
+    const log: Log = [];
+    const cancels: OwnerWallet = { ...wallet(log), signIn: async () => { throw new Error("the operator cancelled the sign-in"); } };
+    const submit = buildCommands({ mcp: mcp(log), client: http(log), wallet: () => cancels, now: () => NOW })["earn_submit"]!.handler({ request_id: "req_1", step_id: "s1", tx_hash: `0x${"7".repeat(64)}` } as never);
+    await expect(submit).rejects.toThrow(/Do not send the transaction again/);
+  });
+
+  it("under TREASURY_PROPOSE_ONLY a read that needs a sign-in is refused before any page starts; a kept token still answers", async () => {
+    const opened: string[] = [];
+    const positions = () => ({ positions: [] });
+    // The shipped wallet, whose page is the real one: only the browser is replaced.
+    const read = (log: Log) => buildCommands({ mcp: mcp(log, { positions }), client: http(log), now: () => NOW, walletDeps: { now: () => NOW, ttlMs: 300, open: (u) => (opened.push(u), true) } })["earn_balance"]!.handler({} as never);
+    try {
+      process.env["TREASURY_PROPOSE_ONLY"] = "1";
+      expect(JSON.parse(await read([])).position).toBe("none");
+      rmSync(join(home, "owner-tokens.json"), { force: true });
+      const log: Log = [];
+      const refused = await read(log).catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(PageRefused); // `run` marks it `"refused": "propose_only"`
+      expect((refused as Error).message).toMatch(/TREASURY_PROPOSE_ONLY is on, so no page was opened and nothing was signed/);
+      expect(log).toEqual(["mcp:product", "http:sign_in_challenge"]);
+      expect(opened).toEqual([]);
+      // Control: with the setting off, the same read does open the page.
+      delete process.env["TREASURY_PROPOSE_ONLY"];
+      await expect(read([])).rejects.toThrow();
+      expect(opened).toHaveLength(1);
+    } finally {
+      delete process.env["TREASURY_PROPOSE_ONLY"];
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -804,15 +848,37 @@ describe("earn submit", () => {
     const calls: unknown[] = [];
     await expect(
       fails(log, mcp(log, { submit: (i) => (calls.push(i), landed()), products: () => refused("upstream_unavailable", "try later") }), "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX }),
-    ).rejects.toThrow(/The API recorded transaction 0x[0-9a-f]{64} for step s1\..*vault list could not be read/s);
+    ).rejects.toThrow(/The API recorded transaction 0x[0-9a-f]{64} for step s1\..*vault list could not be read.*Do not send that transaction again$/s);
     expect(calls).toHaveLength(1);
   });
 
   it("a refusal names its code and says not to send the transaction again", async () => {
     const log: Log = [];
     await expect(fails(log, mcp(log, { submit: () => refused("transfer_mismatch", "the transaction is not this step") }), "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX })).rejects.toThrow(
-      /transfer_mismatch: the transaction is not this step.*Do not send the transaction again: read the request with `treasury earn request --request_id req_1`/s,
+      /\(transfer_mismatch\)\. Do not send the transaction again: read the request with `treasury earn request --request_id req_1`/s,
     );
+  });
+
+  it.each([
+    ["refused", "did not record"],
+    ["unknown", "did not confirm that it recorded"],
+  ])("a wait the API asks for (%s) is for handing over the same hash, never for sending again", async (outcome, said) => {
+    const log: Log = [];
+    const busy = (o: object) => ({ ok: false, status: 429, error: { code: "rate_limited", message: "Too many requests. Try again shortly.", outcome }, retryAfter: 5, ...o });
+    const message = async (o: object) => ((await fails(log, mcp(log, { submit: () => busy(o) }), "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX }).catch((e: Error) => e)) as Error).message;
+    const start = `The API ${said} transaction ${TX} for step s1 of request req_1`;
+    const end = "Do not send the transaction again: read the request with `treasury earn request --request_id req_1`";
+    const retry = ", and hand this same hash to the API with `treasury earn submit` in 5 s";
+    expect(await message({})).toBe(`${start} (rate_limited). ${end}${retry}`);
+    expect(await message({ traceId: "t1" })).toBe(`${start} (rate_limited, trace t1). ${end}${retry}`);
+    expect(await message({ retryAfter: undefined })).toBe(`${start} (rate_limited). ${end}`);
+  });
+
+  it("a vault list that cannot be read after the hash is recorded gives the API's code, never its text", async () => {
+    const log: Log = [];
+    const client = mcp(log, { submit: () => landed(), products: () => ({ ok: false, status: 429, error: { code: "rate_limited", message: "Too many requests. Try again shortly.", outcome: "refused" }, retryAfter: 5 }) });
+    const e = (await fails(log, client, "earn_submit", { request_id: "req_1", step_id: "s1", tx_hash: TX }).catch((x: Error) => x)) as Error;
+    expect(e.message).toBe(`The API recorded transaction ${TX} for step s1. The vault list could not be read from the Tempora API (rate_limited). Do not send that transaction again`);
   });
 
   it("a next step that fails the check is refused, saying the hash was recorded", async () => {
@@ -825,9 +891,8 @@ describe("earn submit", () => {
 });
 
 describe("earn request", () => {
-  // The API decides what comes next. A step is shown to send only when `next` says send that step, or, from an answer
-  // without `next`, when neither the request nor the step's payload has expired.
-  describe("what is shown to send follows the API's `next`, and the expiry when there is none", () => {
+  // The API decides what comes next. A step is shown to send only when `next` says send that step.
+  describe("what is shown to send follows the API's `next`, and nothing is sent without one", () => {
     const status = (o: Record<string, unknown>, steps: unknown[] = [approveStep(), waitingStep("s2", "s1")]) => mcp([], { status: () => req({ steps, ...o }) });
     const shown = async (m: McpClient) => {
       const out = await run([], m, "earn_request", { request_id: "req_1" });
@@ -837,15 +902,23 @@ describe("earn request", () => {
     it("next: send that step: it is shown, with what to send", async () => {
       const { out, sends } = await shown(status({ next: { kind: "send", stepId: "s1", generation: 1 } }));
       expect(sends).toEqual(["s1"]);
-      expect(out.next_step).toMatch(/^Send step s1/);
+      expect(out.next_step).toMatch(/^Send step s1.*If it was already sent, do not send it again: submit its hash/);
     });
 
     it("next: expired: nothing is shown to send, and the deposit is started again", async () => {
       const { out, sends } = await shown(status({ next: { kind: "expired", startAgain: true } }));
       expect(sends).toEqual([]);
       expect(out.next_step).not.toMatch(/Send step/);
-      expect(out.next_step).toMatch(/ran out.*`treasury earn prepare_deposit`/);
+      expect(out.next_step).toMatch(/ran out.*first check the wallet's activity for a step already sent; only then start again with `treasury earn prepare_deposit`/);
       expect(out.signer_rules).toBeUndefined();
+    });
+
+    it("a request that ran out with a transaction on record: that transaction is checked before anything is started again", async () => {
+      const landedStep = { ...approveStep(), state: "landed", verification: { hash: TX } };
+      const first = new RegExp(`ran out.*To go on, first check what transaction ${TX} did; only then start again with \`treasury earn prepare_deposit\``);
+      expect((await shown(status({ next: { kind: "expired", startAgain: true } }, [landedStep, waitingStep("s2", "s1")]))).out.next_step).toMatch(first);
+      const late = status({ expiresAt: iso(NOW - 1) }, [landedStep, depositStep()]);
+      expect((await shown(late)).out.next_step).toMatch(first);
     });
 
     it("next: hand_back: nothing is sent again; the hash is handed back", async () => {
@@ -878,15 +951,10 @@ describe("earn request", () => {
       expect((await shown(status({ next: { kind: "send", stepId: "s1", generation: 2 } }))).sends).toEqual([]);
     });
 
-    it("without next, a request past its expiry, or a payload past its own, sends nothing", async () => {
-      const late = await shown(status({ expiresAt: iso(NOW - 1) }));
-      expect(late.sends).toEqual([]);
-      expect(late.out.next_step).toMatch(/ran out/);
-      const stale = approveStep();
-      (stale as any).payload.expiresAt = iso(NOW - 1);
-      expect((await shown(status({}, [stale, waitingStep("s2", "s1")]))).sends).toEqual([]);
-      // Control: the same answer within both expiries is sent.
-      expect((await shown(status({}))).sends).toEqual(["s1"]);
+    it("without next, a step that reads ready is not sent", async () => {
+      const { out, sends } = await shown(status({ next: undefined }));
+      expect(sends).toEqual([]);
+      expect(out.next_step).toMatch(/did not say what comes next for request req_1: nothing is sent; read the request again/);
     });
   });
 
