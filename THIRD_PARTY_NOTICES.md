@@ -13,32 +13,32 @@ by hand.
 |---|---|---|
 | `@noble/curves` | 1.9.1 | MIT |
 | `@noble/hashes` | 1.8.0 | MIT |
-| `@solana/addresses` | 8.6.0 | MIT |
-| `@solana/assertions` | 8.6.0 | MIT |
-| `@solana/codecs-core` | 8.6.0 | MIT |
-| `@solana/codecs-data-structures` | 8.6.0 | MIT |
-| `@solana/codecs-numbers` | 8.6.0 | MIT |
-| `@solana/codecs-strings` | 8.6.0 | MIT |
-| `@solana/errors` | 8.6.0 | MIT |
-| `@solana/fast-stable-stringify` | 8.6.0 | MIT |
-| `@solana/functional` | 8.6.0 | MIT |
-| `@solana/instructions` | 8.6.0 | MIT |
-| `@solana/keys` | 8.6.0 | MIT |
-| `@solana/promises` | 8.6.0 | MIT |
-| `@solana/rpc` | 8.6.0 | MIT |
-| `@solana/rpc-api` | 8.6.0 | MIT |
-| `@solana/rpc-spec` | 8.6.0 | MIT |
-| `@solana/rpc-spec-types` | 8.6.0 | MIT |
-| `@solana/rpc-transformers` | 8.6.0 | MIT |
-| `@solana/rpc-transport-http` | 8.6.0 | MIT |
-| `@solana/rpc-types` | 8.6.0 | MIT |
-| `@solana/subscribable` | 8.6.0 | MIT |
-| `@solana/transaction-messages` | 8.6.0 | MIT |
-| `@solana/transactions` | 8.6.0 | MIT |
+| `@solana/addresses` | 8.7.0 | MIT |
+| `@solana/assertions` | 8.7.0 | MIT |
+| `@solana/codecs-core` | 8.7.0 | MIT |
+| `@solana/codecs-data-structures` | 8.7.0 | MIT |
+| `@solana/codecs-numbers` | 8.7.0 | MIT |
+| `@solana/codecs-strings` | 8.7.0 | MIT |
+| `@solana/errors` | 8.7.0 | MIT |
+| `@solana/fast-stable-stringify` | 8.7.0 | MIT |
+| `@solana/functional` | 8.7.0 | MIT |
+| `@solana/instructions` | 8.7.0 | MIT |
+| `@solana/keys` | 8.7.0 | MIT |
+| `@solana/promises` | 8.7.0 | MIT |
+| `@solana/rpc` | 8.7.0 | MIT |
+| `@solana/rpc-api` | 8.7.0 | MIT |
+| `@solana/rpc-spec` | 8.7.0 | MIT |
+| `@solana/rpc-spec-types` | 8.7.0 | MIT |
+| `@solana/rpc-transformers` | 8.7.0 | MIT |
+| `@solana/rpc-transport-http` | 8.7.0 | MIT |
+| `@solana/rpc-types` | 8.7.0 | MIT |
+| `@solana/subscribable` | 8.7.0 | MIT |
+| `@solana/transaction-messages` | 8.7.0 | MIT |
+| `@solana/transactions` | 8.7.0 | MIT |
 | `@temporalabs/client` | 0.2.7 | Apache-2.0 |
 | `abitype` | 1.2.3 | MIT |
 | `ox` | 0.16.9 | MIT |
-| `viem` | 2.58.15 | MIT |
+| `viem` | 2.58.16 | MIT |
 | `zod` | 4.6.7 | MIT |
 
 ## @noble/curves 1.9.1 (MIT)
@@ -93,7 +93,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## @solana/addresses 8.6.0 (MIT)
+## @solana/addresses 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -118,7 +118,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/assertions 8.6.0 (MIT)
+## @solana/assertions 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -143,7 +143,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/codecs-core 8.6.0 (MIT)
+## @solana/codecs-core 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -168,7 +168,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/codecs-data-structures 8.6.0 (MIT)
+## @solana/codecs-data-structures 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -193,7 +193,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/codecs-numbers 8.6.0 (MIT)
+## @solana/codecs-numbers 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -218,7 +218,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/codecs-strings 8.6.0 (MIT)
+## @solana/codecs-strings 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -243,7 +243,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/errors 8.6.0 (MIT)
+## @solana/errors 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -268,7 +268,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/fast-stable-stringify 8.6.0 (MIT)
+## @solana/fast-stable-stringify 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -294,7 +294,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/functional 8.6.0 (MIT)
+## @solana/functional 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -319,7 +319,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/instructions 8.6.0 (MIT)
+## @solana/instructions 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -344,7 +344,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/keys 8.6.0 (MIT)
+## @solana/keys 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -369,7 +369,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/promises 8.6.0 (MIT)
+## @solana/promises 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -394,7 +394,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/rpc 8.6.0 (MIT)
+## @solana/rpc 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -419,7 +419,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/rpc-api 8.6.0 (MIT)
+## @solana/rpc-api 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -444,7 +444,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/rpc-spec 8.6.0 (MIT)
+## @solana/rpc-spec 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -469,7 +469,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/rpc-spec-types 8.6.0 (MIT)
+## @solana/rpc-spec-types 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -494,7 +494,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/rpc-transformers 8.6.0 (MIT)
+## @solana/rpc-transformers 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -519,7 +519,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/rpc-transport-http 8.6.0 (MIT)
+## @solana/rpc-transport-http 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -544,7 +544,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/rpc-types 8.6.0 (MIT)
+## @solana/rpc-types 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -569,7 +569,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/subscribable 8.6.0 (MIT)
+## @solana/subscribable 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -594,7 +594,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/transaction-messages 8.6.0 (MIT)
+## @solana/transaction-messages 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -619,7 +619,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @solana/transactions 8.6.0 (MIT)
+## @solana/transactions 8.7.0 (MIT)
 
 ```text
 Copyright (c) 2023 Solana Labs, Inc
@@ -914,7 +914,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## viem 2.58.15 (MIT)
+## viem 2.58.16 (MIT)
 
 ```text
 MIT License
