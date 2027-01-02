@@ -46,11 +46,11 @@ type Next = { kind?: unknown; stepId?: unknown; generation?: unknown; reason?: u
 /**
  * The one step that may be sent now, or why none may. The API decides: a step is sent only when `next` says send that
  * step, ready, at that generation. Any other decision sends nothing, and a kind this client does not know sends nothing
- * either. An answer without `next` is held to the request's and the step's own expiry instead. `checkSteps` holds a
+ * either. An answer without `next` sends nothing. `checkSteps` holds a
  * step's shape to the intent; this holds the request's lifecycle.
  */
 export type Offer = { send: Step; why?: undefined } | { send: null; why: string };
-export function offerOf(r: Request, now: number): Offer {
+export function offerOf(r: Request): Offer {
   const rid = r.requestId;
   const read = `read the request again with \`treasury earn request --request_id ${rid}\``;
   // A step whose transaction is on record is looked up before anything is started again.
@@ -87,11 +87,8 @@ export function offerOf(r: Request, now: number): Offer {
         return { send: null, why: `The API answered with a next action this client does not know (${String(next.kind)}): nothing is sent; read the request again with \`treasury earn request --request_id ${rid}\`.` };
     }
   }
-  const s = r.steps.find((x) => x.state === "ready" && payloadOf(x) !== undefined);
-  if (!s) return { send: null, why: `Nothing to send now: ${read} until a step is \`ready\`.` };
-  const lapsed = (iso: string | undefined) => iso !== undefined && !(Date.parse(iso) > now);
-  if (lapsed(r.expiresAt) || lapsed(payloadOf(s)!.expiresAt)) return { send: null, why: `Request ${rid} ran out before step ${s.stepId} was sent; nothing more is sent for it. To go on, ${again}.` };
-  return { send: s };
+  // `ready` alone never sends a step: a step the wallet may already have sent can read `ready` too.
+  return { send: null, why: `The API did not say what comes next for request ${rid}: nothing is sent; ${read}.` };
 }
 
 /** A checked call in plain words, read from its own calldata, never from the API's words. */

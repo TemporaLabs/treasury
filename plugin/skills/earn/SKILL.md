@@ -333,7 +333,7 @@ node "${CLAUDE_PLUGIN_ROOT}/dist/treasury.mjs" connect deposit --vault <vault> -
 4. Read `status` first. `completed`: every step landed. `stopped`: it ended early; read `reason` and the last transaction's `detail`.
    `not_reported`: no transaction came back, which is not proof none was sent — a wallet error after the send was
    asked for is "not confirmed sent" — so read the request (`earn_request`, by the `requestId` the result names) and
-   `earn balance` before any retry. Report every `hash` and its `verified`, as the API read the chain. `extra_transfer`
+   `earn balance` before any retry, or any other deposit, withdrawal or plan. Report every `hash` and its `verified`, as the API read the chain. `extra_transfer`
    means the wallet also moved money besides the step (`alsoMoved`, often its own gas fee in USDC): say so. Anything
    else that is not `matched`: stop, check `earn balance`, tell the operator.
 

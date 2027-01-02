@@ -126,10 +126,10 @@ type Next = { kind?: unknown; stepId?: unknown; stepIds?: unknown; generation?: 
  * The steps that may reach the wallet now. The API decides: only a step its `next` action names (a `send` or
  * `sign_again` step, or the `sign` group), ready, at the generation it names. Any other decision offers nothing: `wait`
  * means read the request again, and `expired`, `hand_back` and a kind this client does not know stop the command. An
- * answer without `next` is held to the request's and each step's own expiry instead, and one that cannot be read as a
- * date is refused. A request can run out while its steps still read `ready`, so a step is never offered on its state alone.
+ * answer without `next` offers nothing either: a step can still read `ready` once its request ran out, or once the
+ * wallet may have sent it, so a step is never offered on its state alone.
  */
-function offered(r: Request, ready: Step[], now: number, sent: boolean): Step[] {
+function offered(r: Request, ready: Step[], sent: boolean): Step[] {
   const rid = r.requestId;
   const ranOut = `request ${rid} ran out before it was finished; nothing more is sent for it${sent ? "" : ". Run the command again"}`;
   const next = (r as { next?: Next }).next;
@@ -154,9 +154,9 @@ function offered(r: Request, ready: Step[], now: number, sent: boolean): Step[] 
         throw new Error(`the API answered with a next action this client does not know (${String(next.kind)}); nothing is sent. Read request ${rid} with \`treasury invest request\`.`);
     }
   }
-  const lapsed = (iso: unknown) => iso !== undefined && !(Date.parse(String(iso)) > now);
-  if (ready.length > 0 && (lapsed(r.expiresAt) || ready.some((s) => lapsed((payloadOf(s) as { expiresAt?: unknown } | undefined)?.expiresAt)))) throw new Error(`${ranOut}.`);
-  return ready;
+  // `ready` alone never reaches the wallet: a step the wallet may already have sent can read `ready` too.
+  if (ready.length > 0) throw new Error(`the API did not say what comes next for request ${rid}; nothing is sent. Read it with \`treasury invest request\`.`);
+  return [];
 }
 
 /** What the wallet did for a deposit, kept while it runs so that a stop can say it. */
@@ -210,7 +210,7 @@ async function carry(first: Request, owner: Address, o: Parameters<typeof drive>
     if (FINAL_STATES.includes(request.state)) return { request, settled: true, acted };
 
     const keyOf = (s: Step) => `${s.stepId}#${String(payloadOf(s)?.generation)}`;
-    const ready = offered(request, request.steps.filter((s) => s.state === "ready" && payloadOf(s) !== undefined && !answered.has(keyOf(s))), deps.now(), acted.some((a) => a.kind === "send"));
+    const ready = offered(request, request.steps.filter((s) => s.state === "ready" && payloadOf(s) !== undefined && !answered.has(keyOf(s))), acted.some((a) => a.kind === "send"));
     const next = ready[0];
     if (next) {
       // A signature asked for again (a new generation) is harmless to give again. A transfer is not: once one was sent,
@@ -234,7 +234,7 @@ async function carry(first: Request, owner: Address, o: Parameters<typeof drive>
         const answer = await deps.wallet.ask(view, ask).catch((e: unknown) => {
           const why = e instanceof Error ? e.message : String(e);
           // A send that ended without a hash may still have gone out: the request is named, so it can be read before anything is retried.
-          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again` : why);
+          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again, or starting any other deposit, withdrawal or plan` : why);
         });
         if (o.did && ask.kind === "sign_bytes") o.did.enrolled = true;
         answered.add(keyOf(step));

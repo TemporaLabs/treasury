@@ -212,7 +212,7 @@ export interface LegCore {
 }
 
 /** Serves the confirm page for one leg's core, until the leg settles, the operator stops it, or the time runs out. */
-async function serveConfirm(core: LegCore, total: () => number, ttlMs: number, deps: ConnectDeps) {
+async function serveConfirm(core: LegCore, account: string, total: () => number, ttlMs: number, deps: ConnectDeps) {
   const { done } = core;
   const handle = await serveOnce<LegCore["done"]>({
     mode: "confirm",
@@ -228,6 +228,7 @@ async function serveConfirm(core: LegCore, total: () => number, ttlMs: number, d
     assets: assets(),
     ports: connectPorts(),
     info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
+    sends: { step: () => (done.length < total() ? done.length : undefined), recorded: (step) => done.length > step, account, where: CHAIN_INFO[core.chainId as SupportedChainId].name },
     accept: async (body) => {
       const r = await core.accept(body["index"], body["hash"]);
       if (!r.ok) return r;
@@ -264,7 +265,7 @@ export function outcome(chainId: number, account: string, r: { result: Settled<L
           ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call — say so."
           : status === "stopped"
             ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator."
-            : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance` before any retry. Tell the operator why (reason).",
+            : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason).",
     },
     null,
     2,
@@ -442,7 +443,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
             ? "The transaction landed as confirmed. Report its signature to the operator; any `extra_transfer` is money the wallet moved besides the call — say so."
             : status === "stopped"
               ? "Stopped before the transaction landed as confirmed. Do not retry blindly: read `reason` and the transaction's `verified` and `detail`, check the account with `earn balance --chain solana`, and tell the operator."
-              : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance --chain solana` before any retry. Tell the operator why (reason).",
+              : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance --chain solana` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason).",
       },
       null,
       2,
@@ -625,7 +626,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
       throw e;
     }
     await api.pageOpen({ ok: true });
-    const r = await serveConfirm(core, core.total, ttlMs, { ...deps, ...(open ? { open } : {}) });
+    const r = await serveConfirm(core, getAddress(session.account), core.total, ttlMs, { ...deps, ...(open ? { open } : {}) });
     await core.settle();
     return vaultOutcome(core, session, r);
   };

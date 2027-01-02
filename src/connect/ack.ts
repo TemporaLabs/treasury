@@ -54,7 +54,7 @@ export function issueAckForDigest(digest: string, now: Date): PendingAck {
 export function checkAckDigest(code: string, pending: PendingAck | undefined, digest: string, now: Date): void {
   const again = "run the same command without --ack, post its `acknowledgement` to the operator, and wait for their yes";
   if (!pending) throw new Error(`refused: no acknowledgement is pending; if an earlier run used this code, check the wallet's activity for what it sent first. Otherwise ${again}`);
-  if (code.trim().toLowerCase() !== pending.code) throw new Error(`refused: --ack ${code} is not the pending acknowledgement's code; ${again}`);
+  if (code.trim().toLowerCase() !== pending.code) throw new Error(`refused: --ack ${code} is not the pending acknowledgement's code; if an earlier run used this code, check the wallet's activity for what it sent first. Otherwise ${again}`);
   const expires = Date.parse(pending.expiresAtIso);
   // A missing or unreadable expiry counts as expired, never as no expiry.
   if (!Number.isFinite(expires) || now.getTime() > expires) throw new Error(`refused: the acknowledgement expired at ${pending.expiresAtIso}; ${again}`);

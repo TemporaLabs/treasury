@@ -47639,9 +47639,19 @@ function readSession() {
 }
 function writeOwnerOnly(path, value) {
   mkdirSync(dir(), { recursive: true, mode: 448 });
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}
-`, { mode: 384 });
-  chmodSync(path, 384);
+  const whole = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(whole, `${JSON.stringify(value, null, 2)}
+`, { mode: 384, flush: true });
+    chmodSync(whole, 384);
+    renameSync(whole, path);
+  } catch (e4) {
+    try {
+      rmSync(whole, { force: true });
+    } catch {
+    }
+    throw e4;
+  }
 }
 function writeSession(s2) {
   writeOwnerOnly(sessionPath(), s2);
@@ -47694,6 +47704,33 @@ function readPendingAck() {
 function clearPendingAck() {
   rmSync(pendingAckPath(), { force: true });
 }
+var askedPath = () => join(dir(), "connect-asked.json");
+var unreadable = (e4) => new Error(
+  `${askedPath()} notes a transaction a wallet was asked for and did not answer, and it cannot be read (${e4 instanceof Error ? e4.message : String(e4)}). Check the wallet's activity for anything sent, reject any request still open there, then delete that file and run the command again`
+);
+function allAsked() {
+  let text3;
+  try {
+    text3 = readFileSync(askedPath(), "utf8");
+  } catch (e4) {
+    if (e4.code === "ENOENT") return {};
+    throw unreadable(e4);
+  }
+  let v;
+  try {
+    v = JSON.parse(text3);
+  } catch (e4) {
+    throw unreadable(e4);
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw unreadable(new Error("not a JSON object"));
+  return v;
+}
+var readAsked = (account) => allAsked()[account];
+var writeAsked = (account, a) => writeOwnerOnly(askedPath(), { ...allAsked(), [account]: a });
+var clearAsked = (account) => {
+  const { [account]: gone, ...rest } = allAsked();
+  if (gone) writeOwnerOnly(askedPath(), rest);
+};
 var planPath = () => join(dir(), "connect-plan.json");
 function writePlan(p) {
   writeOwnerOnly(planPath(), p);
@@ -53249,6 +53286,8 @@ import { randomBytes as randomBytes3, timingSafeEqual } from "crypto";
 var MAX_BODY_BYTES = 16 * 1024;
 var LOCK_MARGIN_MS = 6e4;
 var CANCEL_GRACE_MS = 3e4;
+var MAY_HAVE_BEEN_SENT = "the wallet was asked for this transaction and gave no answer this command can use, so it may have been sent: check the wallet's activity first, and do not start another deposit, withdrawal or plan until you have";
+var EARLIER_DEALT_WITH = "the owner says that the earlier transaction was sent, and has dealt with it; this run asked the wallet for no transaction. Read what the account holds now, and run the command again only if the owner still wants this one";
 var same2 = (a, b) => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
@@ -53266,6 +53305,17 @@ async function serveOnce(flow) {
   let resolveDone;
   const done = new Promise((r) => resolveDone = r);
   let issued;
+  let asked;
+  const outstanding = () => asked !== void 0 && flow.sends?.step() === asked.step ? asked : void 0;
+  let earlier = flow.sends ? readAsked(flow.sends.account) : void 0;
+  const dropAnswered = () => {
+    if (!asked || !flow.sends?.recorded(asked.step)) return;
+    asked = void 0;
+    try {
+      clearAsked(flow.sends.account);
+    } catch {
+    }
+  };
   const json3 = (res, code, body) => {
     res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     res.end(JSON.stringify(body));
@@ -53302,7 +53352,7 @@ async function serveOnce(flow) {
           if (!same2(url2.searchParams.get("s") ?? "", secret)) return json3(res, 404, { ok: false, reason: "not found" });
           if (url2.pathname === "/info") {
             if (settled) return json3(res, 410, { ok: false, reason: "already finished" });
-            return json3(res, 200, { ...flow.info(), msLeft: Math.max(0, expiresAt - Date.now()) });
+            return json3(res, 200, { ...flow.info(), ...outstanding() ? { asked: true } : {}, ...earlier ? { earlier } : {}, msLeft: Math.max(0, expiresAt - Date.now()) });
           }
           if (url2.pathname === `/${flow.mode}`) {
             res.writeHead(200, {
@@ -53337,9 +53387,57 @@ async function serveOnce(flow) {
             return json3(res, 200, { ok: true, message });
           }
           if (body["rejected"] === true) {
-            const reason2 = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+            const said = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+            const open2 = outstanding();
+            const unanswered = `${said}; ${MAY_HAVE_BEEN_SENT}`;
+            body["reason"] = open2 && body["hash"] === void 0 ? unanswered : said;
             flow.onReject?.(body);
+            const reason2 = open2 && !flow.sends.recorded(open2.step) ? unanswered : said;
+            dropAnswered();
             finishWhenIdle({ ok: false, reason: reason2 });
+            return json3(res, 200, { ok: true });
+          }
+          if (body["notSent"] !== void 0) {
+            if (!flow.sends || !earlier || body["notSent"] !== earlier.at) return json3(res, 409, { ok: false, reason: "there is no such earlier transaction" });
+            clearAsked(flow.sends.account);
+            earlier = void 0;
+            return json3(res, 200, { ok: true });
+          }
+          if (body["dealtWith"] !== void 0) {
+            if (!flow.sends || !earlier || body["dealtWith"] !== earlier.at) return json3(res, 409, { ok: false, reason: "there is no such earlier transaction" });
+            clearAsked(flow.sends.account);
+            earlier = void 0;
+            finishWhenIdle({ ok: false, reason: EARLIER_DEALT_WITH });
+            return json3(res, 200, { ok: true });
+          }
+          if (body["ask"] !== void 0 || body["unask"] !== void 0) {
+            const tab = body["tab"];
+            if (typeof tab !== "string" || tab === "" || tab.length > 64) return json3(res, 400, { ok: false, reason: "no tab named" });
+            const open2 = outstanding();
+            if (body["unask"] !== void 0) {
+              if (open2?.tab === tab && open2.step === body["unask"]) {
+                asked = void 0;
+                clearAsked(flow.sends.account);
+              }
+              return json3(res, 200, { ok: true });
+            }
+            if (open2 || busy || deferred) return json3(res, 409, { ok: false, asked: true, reason: "the wallet was already asked for this step" });
+            if (flow.sends) {
+              try {
+                earlier = readAsked(flow.sends.account);
+              } catch (e4) {
+                return json3(res, 500, { ok: false, reason: `your wallet was not asked: ${e4 instanceof Error ? e4.message : String(e4)}` });
+              }
+            }
+            if (earlier) return json3(res, 409, { ok: false, reason: "an earlier transaction your wallet was asked for has no answer yet; reload this page to deal with it first" });
+            const step = flow.sends?.step();
+            if (flow.sends === void 0 || step === void 0 || step !== body["ask"]) return json3(res, 409, { ok: false, reason: "that step is not the one to send" });
+            try {
+              writeAsked(flow.sends.account, { at: (/* @__PURE__ */ new Date()).toISOString(), where: flow.sends.where });
+            } catch (e4) {
+              return json3(res, 500, { ok: false, reason: `the note that your wallet is being asked could not be saved, so your wallet was not asked (${e4 instanceof Error ? e4.message : String(e4)})` });
+            }
+            asked = { step, tab };
             return json3(res, 200, { ok: true });
           }
           if (busy) return json3(res, 409, { ok: false, reason: "already in progress" });
@@ -53354,6 +53452,7 @@ async function serveOnce(flow) {
             return json3(res, 200, { ok: true, ...r.reply });
           } finally {
             busy = false;
+            dropAnswered();
             if (deferred) finish(deferred);
           }
         }
@@ -53373,6 +53472,7 @@ async function serveOnce(flow) {
   const finish = (r) => {
     if (settled) return;
     settled = true;
+    dropAnswered();
     lock.release();
     resolveDone(r);
     setTimeout(closeAll, 1500).unref();
@@ -53422,7 +53522,7 @@ async function serveOnce(flow) {
   }
   const timer = setTimeout(
     // A cancel still waiting on a check is the operator's reason; it wins over the clock.
-    () => finish(deferred ?? { ok: false, reason: flow.timeoutReason?.() ?? `nothing happened in the browser within ${Math.round(flow.ttlMs / 6e4)} minutes` }),
+    () => finish(deferred ?? { ok: false, reason: outstanding() ? `the ${Math.round(flow.ttlMs / 6e4)}-minute limit ran out; ${MAY_HAVE_BEEN_SENT}` : flow.timeoutReason?.() ?? `nothing happened in the browser within ${Math.round(flow.ttlMs / 6e4)} minutes` }),
     flow.ttlMs
   );
   timer.unref();
@@ -53496,6 +53596,7 @@ async function openInvestPage(ownerInput, title, deps) {
   const verify = deps.verify ?? { message: verifyMessage, typedData: verifyTypedData };
   let index2 = 0;
   let current;
+  let recorded = -1;
   let ending;
   let closed;
   let handle;
@@ -53516,15 +53617,19 @@ async function openInvestPage(ownerInput, title, deps) {
       ...current ? { step: { index: current.index, view: current.view, ask: current.ask } } : {},
       ...ending ? { ending } : {}
     }),
+    sends: { step: () => current?.ask.kind === "send" ? current.index : void 0, recorded: (step) => step === recorded, account: owner, where: INVEST_CHAIN.name },
     onReject: (body) => {
       if (!current) return;
-      const why = typeof body["reason"] === "string" ? body["reason"].slice(0, 300) : "declined in the browser";
+      const why = typeof body["reason"] === "string" ? body["reason"] : "declined in the browser";
       const step = current;
       current = void 0;
       if (body["index"] !== void 0 && body["index"] !== step.index) return step.reject(new Error(`the page ended over another step: ${why}`));
       const hash4 = body["hash"];
-      if (step.ask.kind === "send" && typeof hash4 === "string" && HASH.test(hash4)) return step.resolve({ kind: "sent_unrecorded", hash: hash4, reason: why });
-      step.reject(new Error(why));
+      if (step.ask.kind === "send" && typeof hash4 === "string" && HASH.test(hash4)) {
+        recorded = step.index;
+        return step.resolve({ kind: "sent_unrecorded", hash: hash4, reason: why });
+      }
+      step.reject(new Error(step.ask.kind === "send" && hash4 !== void 0 ? `${why}; ${MAY_HAVE_BEEN_SENT}` : why));
     },
     accept: async (body) => {
       if (!current || body["index"] !== current.index) return { ok: false, reason: "that step is not the one waiting" };
@@ -53533,6 +53638,7 @@ async function openInvestPage(ownerInput, title, deps) {
       if (typeof value !== "string") return { ok: false, reason: "no signature or hash" };
       if (ask.kind === "send") {
         if (!HASH.test(value)) return { ok: false, reason: "not a transaction hash" };
+        recorded = current.index;
       } else {
         if (!SIG.test(value)) return { ok: false, reason: "malformed signature" };
         const sig = value;
@@ -53619,7 +53725,7 @@ function ownerWallet(ownerInput, title, deps = {}) {
   };
 }
 var payloadOf2 = (s2) => s2.payload;
-function offered(r, ready, now, sent) {
+function offered(r, ready, sent) {
   const rid = r.requestId;
   const ranOut = `request ${rid} ran out before it was finished; nothing more is sent for it${sent ? "" : ". Run the command again"}`;
   const next = r.next;
@@ -53644,9 +53750,8 @@ function offered(r, ready, now, sent) {
         throw new Error(`the API answered with a next action this client does not know (${String(next.kind)}); nothing is sent. Read request ${rid} with \`treasury invest request\`.`);
     }
   }
-  const lapsed = (iso) => iso !== void 0 && !(Date.parse(String(iso)) > now);
-  if (ready.length > 0 && (lapsed(r.expiresAt) || ready.some((s2) => lapsed(payloadOf2(s2)?.expiresAt)))) throw new Error(`${ranOut}.`);
-  return ready;
+  if (ready.length > 0) throw new Error(`the API did not say what comes next for request ${rid}; nothing is sent. Read it with \`treasury invest request\`.`);
+  return [];
 }
 async function drive(first, owner, o2, deps) {
   const acted = [];
@@ -53673,7 +53778,7 @@ async function carry2(first, owner, o2, deps, acted) {
     }
     if (FINAL_STATES.includes(request.state)) return { request, settled: true, acted };
     const keyOf2 = (s2) => `${s2.stepId}#${String(payloadOf2(s2)?.generation)}`;
-    const ready = offered(request, request.steps.filter((s2) => s2.state === "ready" && payloadOf2(s2) !== void 0 && !answered.has(keyOf2(s2))), deps.now(), acted.some((a) => a.kind === "send"));
+    const ready = offered(request, request.steps.filter((s2) => s2.state === "ready" && payloadOf2(s2) !== void 0 && !answered.has(keyOf2(s2))), acted.some((a) => a.kind === "send"));
     const next = ready[0];
     if (next) {
       const sent = acted.find((a) => a.kind === "send");
@@ -53690,7 +53795,7 @@ async function carry2(first, owner, o2, deps, acted) {
         if (o2.did && ask.kind === "send") o2.did.transferAsked = true;
         const answer = await deps.wallet.ask(view2, ask).catch((e4) => {
           const why = e4 instanceof Error ? e4.message : String(e4);
-          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again` : why);
+          throw new Error(ask.kind === "send" ? `${why}; request ${request.requestId}: check the wallet's activity on BNB Chain and read it with \`treasury invest request\` before trying again, or starting any other deposit, withdrawal or plan` : why);
         });
         if (o2.did && ask.kind === "sign_bytes") o2.did.enrolled = true;
         answered.add(keyOf2(step));
@@ -66455,7 +66560,7 @@ var JSON_RPC = Object.freeze({
 var LIST_METHOD = "GET";
 var STATUS = "requests.get";
 var STATUS_LOOKUP = "requests.lookup";
-var unreadable = (method, name) => lost2(method, name, "unreadable_answer", `The ${name} answer was not readable.`);
+var unreadable2 = (method, name) => lost2(method, name, "unreadable_answer", `The ${name} answer was not readable.`);
 var unreadableAt = (res, error62) => {
   const traceId = res.headers.get(TRACE_HEADER2) ?? void 0;
   const retryAfter = res.ok ? void 0 : retryAfterSeconds2(res.headers.get(RETRY_AFTER_HEADER2));
@@ -66501,7 +66606,7 @@ function rpcError(res, error62, method, name) {
     ...retryAfter !== void 0 && {
       retryAfter
     }
-  } : unreadableAt(res, unreadable(method, name));
+  } : unreadableAt(res, unreadable2(method, name));
 }
 var post = (opts, headers, body, signal) => send2(opts, opts.url, "POST", headers, body, signal);
 function headersFor(opts, method, name, owner, o2) {
@@ -66564,7 +66669,7 @@ function callTool(opts, tool, name, op) {
         error: noAnswer2(op.method, name, e4, o2.signal)
       };
     }
-    if (!(res.headers.get("content-type") ?? "").includes("application/json")) return unreadableAt(res, unreadable(op.method, name));
+    if (!(res.headers.get("content-type") ?? "").includes("application/json")) return unreadableAt(res, unreadable2(op.method, name));
     const rpc = await res.json().catch(() => void 0);
     if (rpc?.error) return rpcError(res, rpc.error, op.method, name);
     const text3 = rpc?.result?.content?.[0]?.text;
@@ -66590,11 +66695,11 @@ function callTool(opts, tool, name, op) {
           retryAfter
         }
       } : {
-        ...unreadableAt(res, unreadable(op.method, name)),
+        ...unreadableAt(res, unreadable2(op.method, name)),
         status
       };
     }
-    if (!res.ok) return unreadableAt(res, unreadable(op.method, name));
+    if (!res.ok) return unreadableAt(res, unreadable2(op.method, name));
     const schema = answerSchema2(op, input2.path);
     const body = schema === void 0 || value === void 0 ? {
       success: false
@@ -66939,22 +67044,22 @@ function intentOf(r, p, owner) {
   return void 0;
 }
 var payloadOf3 = (s2) => s2.payload;
-function offerOf(r, now) {
+function offerOf(r) {
   const rid = r.requestId;
   const read = `read the request again with \`treasury earn request --request_id ${rid}\``;
-  const hash4 = r.steps.map((s3) => s3.verification?.hash).filter((h) => typeof h === "string").at(-1);
+  const hash4 = r.steps.map((s2) => s2.verification?.hash).filter((h) => typeof h === "string").at(-1);
   const again = `first check ${hash4 !== void 0 ? `what transaction ${String(hash4)} did` : "the wallet's activity for a step already sent"}; only then start again with \`treasury earn prepare_${r.action === "withdraw" ? "withdraw" : "deposit"}\``;
   if (FINAL_STATES.includes(r.state)) return { send: null, why: `Request ${rid} is ${r.state}: there is nothing more to send for it.` };
   const next = r.next;
-  const ready = (id) => r.steps.find((s3) => s3.stepId === id && s3.state === "ready" && payloadOf3(s3) !== void 0);
+  const ready = (id) => r.steps.find((s2) => s2.stepId === id && s2.state === "ready" && payloadOf3(s2) !== void 0);
   if (next !== void 0) {
     switch (next.kind) {
       case "send": {
-        const s3 = ready(next.stepId);
-        if (!s3 || next.generation !== void 0 && payloadOf3(s3).generation !== next.generation) {
+        const s2 = ready(next.stepId);
+        if (!s2 || next.generation !== void 0 && payloadOf3(s2).generation !== next.generation) {
           return { send: null, why: `The API offers step ${String(next.stepId)}, which this answer does not hold ready to send: ${read}.` };
         }
-        return { send: s3 };
+        return { send: s2 };
       }
       case "wait":
         return { send: null, why: `Nothing to send now: ${typeof next.reason === "string" && next.reason !== "" ? next.reason : "a step is still being recorded"}. Wait${typeof next.retryAfterMs === "number" ? ` ${Math.ceil(next.retryAfterMs / 1e3)} s` : ""}, then ${read}.` };
@@ -66975,11 +67080,7 @@ function offerOf(r, now) {
         return { send: null, why: `The API answered with a next action this client does not know (${String(next.kind)}): nothing is sent; read the request again with \`treasury earn request --request_id ${rid}\`.` };
     }
   }
-  const s2 = r.steps.find((x) => x.state === "ready" && payloadOf3(x) !== void 0);
-  if (!s2) return { send: null, why: `Nothing to send now: ${read} until a step is \`ready\`.` };
-  const lapsed = (iso) => iso !== void 0 && !(Date.parse(iso) > now);
-  if (lapsed(r.expiresAt) || lapsed(payloadOf3(s2).expiresAt)) return { send: null, why: `Request ${rid} ran out before step ${s2.stepId} was sent; nothing more is sent for it. To go on, ${again}.` };
-  return { send: s2 };
+  return { send: null, why: `The API did not say what comes next for request ${rid}: nothing is sent; ${read}.` };
 }
 function describeCall(p, to, data) {
   const d = decodeFunctionData({ abi: erc4626Abi2, data });
@@ -67212,7 +67313,7 @@ function buildCommands(deps = {}) {
       };
     }
     const c = chainOf(found);
-    const offer = offerOf(r, now());
+    const offer = offerOf(r);
     const steps = checkedSteps(r, found, intent, offer);
     const ready = offer.send !== null;
     return {
@@ -67460,7 +67561,7 @@ function buildCommands(deps = {}) {
           const amount = assetsAmount(p, amount_usdc);
           const r = await call3((c, ownerToken) => c.deposits.prepare({ body: { product: p.id, amount: amount.amount, vaultTerms: { version: terms.version, sha256: terms.sha256 } } }, { ownerToken }));
           if (!r.ok) throw failure3(`The API did not start the deposit into ${vaultLabel(p)}`, r);
-          const offer = offerOf(r.body, now());
+          const offer = offerOf(r.body);
           const steps = checkedSteps(r.body, p, depositIntent(p, owner, amount.raw), offer);
           return envelope2(r.body, p, owner, steps, offer, "deposit");
         })
@@ -67511,7 +67612,7 @@ function buildCommands(deps = {}) {
           })() : { body: { kind: "all" }, intent: { kind: "all" } };
           const r = await call3((c, ownerToken) => c.withdrawals.prepare({ body: { product: p.id, amount: form.body } }, { ownerToken }));
           if (!r.ok) throw failure3(`The API did not start the withdrawal from ${vaultLabel(p)}`, r);
-          const offer = offerOf(r.body, now());
+          const offer = offerOf(r.body);
           const steps = checkedSteps(r.body, p, withdrawIntent(p, owner, form.intent), offer);
           return envelope2(r.body, p, owner, steps, offer, "withdraw");
         })
@@ -67972,6 +68073,7 @@ async function runConfirmSolana(intent, session, deps) {
     assets: deps.assets,
     ports: deps.ports,
     info: () => ({ mode: "confirm", appId: deps.appId, ...core.info() }),
+    sends: { step: () => done.length === 0 ? 0 : void 0, recorded: () => done.length > 0, account: session.account, where: "Solana" },
     accept: async (body) => {
       if (body["build"] === true) {
         const b = await core.build();
@@ -68004,7 +68106,7 @@ function issueAckForDigest(digest, now) {
 function checkAckDigest(code, pending, digest, now) {
   const again = "run the same command without --ack, post its `acknowledgement` to the operator, and wait for their yes";
   if (!pending) throw new Error(`refused: no acknowledgement is pending; if an earlier run used this code, check the wallet's activity for what it sent first. Otherwise ${again}`);
-  if (code.trim().toLowerCase() !== pending.code) throw new Error(`refused: --ack ${code} is not the pending acknowledgement's code; ${again}`);
+  if (code.trim().toLowerCase() !== pending.code) throw new Error(`refused: --ack ${code} is not the pending acknowledgement's code; if an earlier run used this code, check the wallet's activity for what it sent first. Otherwise ${again}`);
   const expires = Date.parse(pending.expiresAtIso);
   if (!Number.isFinite(expires) || now.getTime() > expires) throw new Error(`refused: the acknowledgement expired at ${pending.expiresAtIso}; ${again}`);
   if (digest !== pending.digest) {
@@ -68508,7 +68610,7 @@ async function runConnect(deps = {}) {
   if (result.ok) writeSession(result.value);
   return { result, url: handle.url, opened };
 }
-async function serveConfirm(core, total, ttlMs, deps) {
+async function serveConfirm(core, account, total, ttlMs, deps) {
   const { done } = core;
   const handle = await serveOnce({
     mode: "confirm",
@@ -68521,6 +68623,7 @@ async function serveConfirm(core, total, ttlMs, deps) {
     assets: assets(),
     ports: connectPorts(),
     info: () => ({ mode: "confirm", appId: privyAppId(), ...core.info() }),
+    sends: { step: () => done.length < total() ? done.length : void 0, recorded: (step) => done.length > step, account, where: CHAIN_INFO[core.chainId].name },
     accept: async (body) => {
       const r = await core.accept(body["index"], body["hash"]);
       if (!r.ok) return r;
@@ -68548,7 +68651,7 @@ function outcome(chainId, account, r) {
       ...reason2 ? { reason: reason2 } : {},
       calls_total: r.total,
       txs,
-      next_step: status === "completed" ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance` before any retry. Tell the operator why (reason)."
+      next_step: status === "completed" ? "Every call landed as confirmed. Report each hash to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before every call landed. Do not retry blindly: read `reason` and the last transaction's `verified` and `detail`, check the account with `earn balance`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason)."
     },
     null,
     2
@@ -68680,7 +68783,7 @@ function buildConnectCommands(deps = {}) {
         ...reason2 ? { reason: reason2 } : {},
         calls_total: r.total,
         txs,
-        next_step: status === "completed" ? "The transaction landed as confirmed. Report its signature to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before the transaction landed as confirmed. Do not retry blindly: read `reason` and the transaction's `verified` and `detail`, check the account with `earn balance --chain solana`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the account with `earn balance --chain solana` before any retry. Tell the operator why (reason)."
+        next_step: status === "completed" ? "The transaction landed as confirmed. Report its signature to the operator; any `extra_transfer` is money the wallet moved besides the call \u2014 say so." : status === "stopped" ? "Stopped before the transaction landed as confirmed. Do not retry blindly: read `reason` and the transaction's `verified` and `detail`, check the account with `earn balance --chain solana`, and tell the operator." : "No transaction was reported to this command. That is not proof that none was sent: if the wallet showed a confirmation, check the wallet's activity and the account with `earn balance --chain solana` before any retry, and before any other deposit, withdrawal or plan. Tell the operator why (reason)."
       },
       null,
       2
@@ -68814,7 +68917,7 @@ function buildConnectCommands(deps = {}) {
       throw e4;
     }
     await api.pageOpen({ ok: true });
-    const r = await serveConfirm(core, core.total, ttlMs, { ...deps, ...open2 ? { open: open2 } : {} });
+    const r = await serveConfirm(core, getAddress(session.account), core.total, ttlMs, { ...deps, ...open2 ? { open: open2 } : {} });
     await core.settle();
     return vaultOutcome(core, session, r);
   };

@@ -30,7 +30,7 @@ const robinhoodChain = { ...robinhood, rpcUrls: { default: { http: ["https://rpc
 // viem's BNB Chain definition names a third-party RPC; a wallet asked to add the chain gets the chain's own public one.
 const bnbChain = { ...bsc, rpcUrls: { default: { http: ["https://bsc-dataseed.bnbchain.org"] } } };
 import { CSS } from "./styles";
-import { GONE, secret, type WalletType, post, reject, errText, type Phase, rejected, fmt, base58, fromBase64, Page, Status, WalletMark, CheckMark, ButtonIcon } from "./shared";
+import { AlreadyAsked, askAnswered, cancelledText, DEALT_WITH, sayDealtWith, type Earlier, EarlierAsk, giveBackAsk, GONE, secret, takeAsk, type WalletType, post, reject, errText, type Phase, rejected, fmt, base58, fromBase64, Page, sayNotSent, Status, WalletMark, CheckMark, ButtonIcon } from "./shared";
 import { Invest, type InvestInfo } from "./invest";
 import { Plan, type PlanInfo } from "./plan";
 
@@ -63,6 +63,9 @@ type SolanaConfirm = {
   kind: "deposit" | "withdraw";
   description: string;
   next: number;
+  /** The wallet was already asked for this step. */
+  asked?: boolean;
+  earlier?: Earlier;
   txBase: string;
   asset: { symbol: string; decimals: number };
   nativeSymbol: string;
@@ -81,6 +84,9 @@ type Info =
       chainId: number;
       chainName: string;
       next: number;
+      /** The wallet was already asked for step `next`. */
+      asked?: boolean;
+  earlier?: Earlier;
       calls: Call[];
       /** Prefix of a transaction's explorer page; the hash goes on the end. */
       txBase: string;
@@ -300,6 +306,14 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
   const call = calls[next];
   const shown = call ?? calls[calls.length - 1]!;
   const [sent, setSent] = useState<{ step: number; hash: string }[]>([]);
+  // Another tab, or this one before a reload, asked the wallet for this step: it is never asked for again here.
+  const [asked, setAsked] = useState(info.asked === true);
+  const [earlier, setEarlier] = useState(info.earlier);
+  const notSent = async (e: Earlier) => {
+    const r = await sayNotSent(e).catch(() => undefined);
+    if (r?.ok) return setEarlier(undefined);
+    setPhase({ text: "This page could not go on. Reload it.", tone: "bad" });
+  };
   // Once an earlier step was sent, running the command again would send that one again.
   const goBack = next > 0 ? "an earlier step was sent, so go back to your agent and do not start again" : "run the command again";
 
@@ -322,7 +336,7 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
     if (!wallet || !call) return;
     let hash: string | undefined;
     // How far it got decides what an error means: before "send" nothing can have gone out.
-    let stage: "prepare" | "estimate" | "send" = "prepare";
+    let stage: "prepare" | "estimate" | "take" | "send" = "prepare";
     try {
       setPhase({ text: "Check your wallet and confirm.", busy: true });
       // The step is read again from the process just before the wallet is asked: what is sent is exactly what the
@@ -350,6 +364,8 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       // The wallet's network switch can sit open: read the time left again just before the send.
       const left = (await fetch(`/info?s=${secret}`).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { msLeft?: number } | undefined;
       if (!left || (left.msLeft ?? 0) < 60_000) throw new Error(`less than a minute is left on this page; ${goBack}`);
+      stage = "take";
+      if (!(await takeAsk(next))) return setAsked(true), setPhase({ text: "" });
       stage = "send";
       hash = (await provider.request({ method: "eth_sendTransaction", params: [{ ...tx, chainId: `0x${info.chainId.toString(16)}`, gas: `0x${((est * 3n) / 2n).toString(16)}` }] })) as string;
       const sentHash = hash;
@@ -357,6 +373,7 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
       setPhase({ text: "Sent. Waiting for it to land.", busy: true });
       const r = await post("/result", { index: next, hash });
       if (!r.ok) throw new Error(r.reason ?? "refused");
+      askAnswered();
       const verdict = (r["verdict"] ?? {}) as { verified?: string; detail?: string };
       if (r["stop"]) return setPhase({ text: `Stopped: ${verdict.detail ?? String(r["reason"] ?? "the step did not land as confirmed")}`, tone: "bad", done: true });
       if (r["finished"]) {
@@ -376,14 +393,19 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
         return void (await reject(text, { hash, index: next }));
       }
       // A "no" in the wallet sends nothing: the page stays open to confirm again or cancel.
-      if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not sent. Confirm again, or cancel.", tone: "bad" });
+      if (rejected(e)) {
+        if (stage === "send") await giveBackAsk(next);
+        return setPhase({ text: "You declined this step in your wallet, so it was not sent. Confirm again, or cancel.", tone: "bad" });
+      }
       // The wallet could not prepare it, most often for want of funds: fix that and try again here.
       if (stage === "estimate") {
         return setPhase({ text: `Your wallet could not prepare this transaction: ${text}.${shortfall ? ` ${shortfall}` : ""} Fix that and confirm again, or cancel.`, tone: "bad" });
       }
+      // The ask could not be noted, so the wallet was not asked: the page stays open to try again.
+      if (stage === "take") return setPhase({ text: `Not sent: ${text}. Confirm again, or cancel.`, tone: "bad" });
       // The wallet was asked to send and failed without a hash: whether it went out is not known here.
       if (stage === "send") {
-        setPhase({ text: `Not confirmed sent: your wallet returned an error without a transaction hash, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity on ${info.chainName} before ${next > 0 ? "anything else" : "running the command again"}.`, tone: "bad", done: true });
+        setPhase({ text: `Not confirmed sent: your wallet returned an error without a transaction hash, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity on ${info.chainName} before ${next > 0 ? "anything else" : "running the command again, or starting any other deposit, withdrawal or plan"}.`, tone: "bad", done: true });
         return void (await reject(`not confirmed sent: the wallet returned an error without a transaction hash; it may or may not have been sent: ${text}`));
       }
       setPhase({ text: `Not sent: ${text}`, tone: "bad", done: true });
@@ -392,8 +414,16 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
   }, [wallet, call, info.chainId, info.chainName, calls.length, next, shortfall, goBack]);
 
   const cancel = async () => {
-    setPhase({ text: "Cancelled. Nothing more will be sent.", tone: "bad", done: true });
+    setPhase({ text: cancelledText("Nothing more will be sent."), tone: "bad", done: true });
     await reject("cancelled by the operator on the confirm page");
+  };
+  const dealtWith = async (e: Earlier) => {
+    const r = await sayDealtWith(e).catch(() => undefined);
+    setPhase(r?.ok ? { text: DEALT_WITH, done: true } : { text: "This page could not go on. Reload it.", tone: "bad" });
+  };
+  const endAsked = async () => {
+    setPhase({ text: "Ended. Check your wallet's activity and tell your agent what it shows. Do not start another deposit, withdrawal or plan until you have.", tone: "bad", done: true });
+    await reject("ended by the operator on the confirm page");
   };
 
   return (
@@ -453,7 +483,11 @@ function Confirm({ info }: { info: Extract<Info, { mode: "confirm"; chain?: unde
         </dl>
       </section>
       {!phase.done &&
-        (!ready ? (
+        (asked ? (
+          <AlreadyAsked onEnd={() => void endAsked()} />
+        ) : earlier ? (
+          <EarlierAsk earlier={earlier} onNotSent={() => void notSent(earlier)} onDealtWith={() => void dealtWith(earlier)} onEnd={() => void endAsked()} />
+        ) : !ready ? (
           <>
             <p className="oat-status">Loading.</p>
             <button className="oat-text" onClick={() => void cancel()}>
@@ -657,6 +691,13 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
   const { login } = useLogin();
   const [phase, setPhase] = useState<Phase>({ text: "" });
   const [sent, setSent] = useState<string | null>(null);
+  const [asked, setAsked] = useState(info.asked === true);
+  const [earlier, setEarlier] = useState(info.earlier);
+  const notSent = async (e: Earlier) => {
+    const r = await sayNotSent(e).catch(() => undefined);
+    if (r?.ok) return setEarlier(undefined);
+    setPhase({ text: "This page could not go on. Reload it.", tone: "bad" });
+  };
   const wallet = wallets.find((w) => w.address === info.account);
   const amount = (raw: string | bigint) => `${fmt(raw, info.asset.decimals)} ${info.asset.symbol}`;
   const held = info.balances ? BigInt(info.balances.asset) : undefined;
@@ -673,12 +714,15 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
     if (!wallet) return;
     let signature: string | undefined;
     let stage: "prepare" | "send" = "prepare";
+    let took = false;
     try {
       setPhase({ text: "Preparing the transaction.", busy: true });
       const live = (await fetch(`/info?s=${secret}`).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { msLeft?: number; next?: number } | undefined;
       if (!live) throw new Error(GONE);
       if (live.next !== 0) return setPhase({ text: "This transaction was already handled, perhaps in another tab. Close this tab.", tone: "bad", done: true });
       if ((live.msLeft ?? 0) < 60_000) throw new Error("less than a minute is left on this page; run the command again");
+      if (!(await takeAsk(0))) return setAsked(true), setPhase({ text: "" });
+      took = true;
       const built = await post("/result", { build: true });
       if (!built.ok || typeof built["wire"] !== "string") throw new Error(built.reason ?? "the transaction could not be prepared");
       setPhase({ text: "Check your wallet and confirm.", busy: true });
@@ -689,6 +733,7 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
       setPhase({ text: "Sent. Waiting for it to land.", busy: true });
       const r = await post("/result", { hash: signature });
       if (!r.ok) throw new Error(r.reason ?? "refused");
+      askAnswered();
       const verdict = (r["verdict"] ?? {}) as { verified?: string; detail?: string };
       if (r["stop"]) return setPhase({ text: `Stopped: ${verdict.detail ?? "the transaction did not land as confirmed"}`, tone: "bad", done: true });
       setPhase({ text: verdict.verified === "extra_transfer" ? `Done, with a note: ${verdict.detail}` : "Done. You can close this tab and go back to your agent.", tone: "ok", done: true });
@@ -698,19 +743,30 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
         setPhase({ text: `Sent, but not confirmed here. Do not send it again: look it up first. (${text})`, tone: "bad", done: true });
         return void (await reject(text, { hash: signature, index: 0 }));
       }
+      // Declined, or stopped before the wallet was asked: nothing was sent, so the step may be asked for again.
+      if (took && (stage === "prepare" || rejected(e))) await giveBackAsk(0);
       if (rejected(e)) return setPhase({ text: "You declined this step in your wallet, so it was not sent. Confirm again, or cancel.", tone: "bad" });
       if (stage === "send") {
-        setPhase({ text: `Your wallet returned an error without a signature, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity before running the command again.`, tone: "bad", done: true });
+        setPhase({ text: `Your wallet returned an error without a signature, so this page cannot tell whether it was sent: ${text}. Check your wallet's activity on Solana before running the command again, or starting any other deposit, withdrawal or plan.`, tone: "bad", done: true });
         return void (await reject(`the wallet returned an error without a signature; it may or may not have been sent: ${text}`));
       }
+      if (text === GONE) return setPhase({ text: `Not sent from this page: ${text}`, tone: "bad", done: true });
       // Nothing reached the wallet: the operator can fix what is wrong (funds, most often) and confirm again.
       setPhase({ text: `Not sent: ${text}.${shortfall ? ` ${shortfall}` : ""} Fix that and confirm again, or cancel.`, tone: "bad" });
     }
   }, [wallet, signAndSendTransaction, shortfall]);
 
   const cancel = async () => {
-    setPhase({ text: "Cancelled. Nothing more will be sent.", tone: "bad", done: true });
+    setPhase({ text: cancelledText("Nothing more will be sent."), tone: "bad", done: true });
     await reject("cancelled by the operator on the confirm page");
+  };
+  const dealtWith = async (e: Earlier) => {
+    const r = await sayDealtWith(e).catch(() => undefined);
+    setPhase(r?.ok ? { text: DEALT_WITH, done: true } : { text: "This page could not go on. Reload it.", tone: "bad" });
+  };
+  const endAsked = async () => {
+    setPhase({ text: "Ended. Check your wallet's activity and tell your agent what it shows. Do not start another deposit, withdrawal or plan until you have.", tone: "bad", done: true });
+    await reject("ended by the operator on the confirm page");
   };
 
   return (
@@ -745,7 +801,11 @@ function ConfirmSolana({ info }: { info: SolanaConfirm }) {
         </dl>
       </section>
       {!phase.done &&
-        (!ready ? (
+        (asked ? (
+          <AlreadyAsked onEnd={() => void endAsked()} />
+        ) : earlier ? (
+          <EarlierAsk earlier={earlier} onNotSent={() => void notSent(earlier)} onDealtWith={() => void dealtWith(earlier)} onEnd={() => void endAsked()} />
+        ) : !ready ? (
           <>
             <p className="oat-status">Loading.</p>
             <button className="oat-text" onClick={() => void cancel()}>

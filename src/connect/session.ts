@@ -46,9 +46,21 @@ export function readSession(): Session | undefined {
 
 function writeOwnerOnly(path: string, value: unknown): void {
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  // `mode` applies only when the file is created; an existing file keeps its own.
-  chmodSync(path, 0o600);
+  // Written whole beside it, then renamed over it: a write cut short never leaves a file that cannot be read.
+  const whole = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(whole, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flush: true });
+    // `mode` applies only when the file is created; one left over from before keeps its own.
+    chmodSync(whole, 0o600);
+    renameSync(whole, path);
+  } catch (e) {
+    try {
+      rmSync(whole, { force: true });
+    } catch {
+      // The write's own error is the one to report.
+    }
+    throw e;
+  }
 }
 
 export function writeSession(s: Session): void {
@@ -119,6 +131,46 @@ export function clearPendingAck(): void {
 }
 
 /** The one plan (`connect plan`, `ack.ts`) and its legs' progress. Issuing another replaces it. */
+/**
+ * The last transaction each wallet was asked for on a signing page and never answered: kept on disk, so a command that
+ * stopped or was started again still knows that a prompt may be open, or was approved. Removed by the wallet's answer (a
+ * hash, or a decline), or by the owner saying on the next page that it was not sent.
+ */
+export const askedPath = () => join(dir(), "connect-asked.json");
+export interface Asked {
+  at: string;
+  /** Which chain, as the owner reads it. */
+  where: string;
+}
+const unreadable = (e: unknown) =>
+  new Error(
+    `${askedPath()} notes a transaction a wallet was asked for and did not answer, and it cannot be read (${e instanceof Error ? e.message : String(e)}). Check the wallet's activity for anything sent, reject any request still open there, then delete that file and run the command again`,
+  );
+/** Every unanswered ask, by wallet. A file that cannot be read is an error, never "nothing was asked". */
+function allAsked(): Record<string, Asked> {
+  let text: string;
+  try {
+    text = readFileSync(askedPath(), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw unreadable(e);
+  }
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    throw unreadable(e);
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw unreadable(new Error("not a JSON object"));
+  return v as Record<string, Asked>;
+}
+export const readAsked = (account: string): Asked | undefined => allAsked()[account];
+export const writeAsked = (account: string, a: Asked) => writeOwnerOnly(askedPath(), { ...allAsked(), [account]: a });
+export const clearAsked = (account: string) => {
+  const { [account]: gone, ...rest } = allAsked();
+  if (gone) writeOwnerOnly(askedPath(), rest);
+};
+
 export const planPath = () => join(dir(), "connect-plan.json");
 
 export function writePlan(p: PendingPlan): void {
