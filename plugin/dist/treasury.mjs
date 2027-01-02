@@ -53541,7 +53541,7 @@ async function serveOnce(flow) {
         if (req.method === "GET") {
           if (!same2(url2.searchParams.get("s") ?? "", secret)) return json3(res, 404, { ok: false, reason: "not found" });
           if (url2.pathname === "/info") {
-            if (settled) return json3(res, 410, { ok: false, reason: "already finished" });
+            if (settled && !flow.endsWithInfo) return json3(res, 410, { ok: false, reason: "already finished" });
             return json3(res, 200, { ...flow.info(), ...outstanding() ? { asked: true } : {}, ...earlier ? { earlier } : {}, msLeft: Math.max(0, expiresAt - Date.now()) });
           }
           if (url2.pathname === `/${flow.mode}`) {
@@ -68733,10 +68733,11 @@ async function startVaultCore(leg, session, deps, deadline) {
   const checked = () => {
     const c = checkSteps(request.steps, intent);
     if (!c.ok) return `refused${c.step !== null ? ` (step ${c.step + 1} of ${request.steps.length})` : ""}: ${c.reason}. Nothing more was sent; read the request with ${read}`;
-    const again2 = request.steps.find((s2) => sent.has(s2.stepId) && s2.state === "ready" && payloadOf4(s2) !== void 0);
+    const again2 = nextOf(request).kind === "wait" ? void 0 : request.steps.find((s2) => sent.has(s2.stepId) && s2.state === "ready" && payloadOf4(s2) !== void 0);
     if (again2) return `refused: the API asks for step ${again2.stepId} again after it was sent (transaction ${sent.get(again2.stepId)}); not sent twice. Read the request with ${read}`;
     return void 0;
   };
+  const completed = () => request.state === "completed" && request.steps.every((s2) => LANDED.includes(s2.state));
   const verdictOf = (s2) => {
     const v = s2.verification;
     if (FAILED[s2.state]) return { verified: FAILED[s2.state], detail: `the API reads this step as ${s2.state}; read the request with ${read}` };
@@ -68747,7 +68748,8 @@ async function startVaultCore(leg, session, deps, deadline) {
     chainId: leg.chainId,
     done,
     requestId: rid,
-    total: () => request.steps.length,
+    // Once the request is completed, what was sent is all of it.
+    total: () => completed() ? done.length : request.steps.length,
     stopReason: () => stopReason,
     info: () => ({
       account: owner,
@@ -68816,6 +68818,8 @@ async function startVaultCore(leg, session, deps, deadline) {
         if (v.verified === "reverted" || v.verified === "mismatch") return stop(`step ${index2 + 1} (${description}) is ${v.verified}: ${v.detail}`, v);
         if (FINAL_STATES.includes(request.state)) {
           if (request.state !== "completed") return stop(`request ${rid} ended as ${request.state}; read it with ${read}`, v);
+          const open2 = request.steps.find((x) => !LANDED.includes(x.state));
+          if (open2) return stop(`request ${rid} ended as completed, but the API reads its step ${open2.stepId} as ${open2.state}; read it with ${read}. Do not send it again`, v);
           delete entry.detail;
           Object.assign(entry, v);
           return { ok: true, kind: "finished", reply: { finished: true, verdict: v } };
@@ -69537,6 +69541,7 @@ function buildConnectCommands(deps = {}) {
     const pendingLeft = () => mine.legs.some((l) => l.status === "pending");
     const serve = (secret2, ports) => serveOnce({
       mode: "plan",
+      endsWithInfo: true,
       secret: secret2,
       ttlMs,
       ...deps.cancelGraceMs !== void 0 ? { cancelGraceMs: deps.cancelGraceMs } : {},

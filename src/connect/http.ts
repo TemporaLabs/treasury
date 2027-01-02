@@ -58,6 +58,8 @@ export interface Flow<T> {
    * only once `recorded` says that a well-formed hash for that step is on record.
    */
   sends?: { step: () => number | undefined; recorded: (step: number) => boolean; account: string; where: string };
+  /** Answers `/info` for the short time between the flow's end and the page's close, so the page can show the outcome. */
+  endsWithInfo?: true;
   /** Overrides the cancel grace period (tests). */
   cancelGraceMs?: number;
   /** Tried in order; the page takes the first one free. Each must be an origin the Privy app allows. */
@@ -160,7 +162,8 @@ export async function serveOnce<T>(flow: Flow<T>): Promise<Handle<T>> {
         if (req.method === "GET") {
           if (!same(url.searchParams.get("s") ?? "", secret)) return json(res, 404, { ok: false, reason: "not found" });
           if (url.pathname === "/info") {
-            if (settled) return json(res, 410, { ok: false, reason: "already finished" });
+            // A plan's page reads once more how each leg ended, in the moment before this closes.
+            if (settled && !flow.endsWithInfo) return json(res, 410, { ok: false, reason: "already finished" });
             return json(res, 200, { ...flow.info(), ...(outstanding() ? { asked: true } : {}), ...(earlier ? { earlier } : {}), msLeft: Math.max(0, expiresAt - Date.now()) });
           }
           if (url.pathname === `/${flow.mode}`) {

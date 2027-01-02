@@ -1055,6 +1055,7 @@ export function buildConnectCommands(deps: ConnectDeps = {}): Record<string, Com
 
     const serve = (secret: string, ports: readonly number[]) => serveOnce<"settled">({
       mode: "plan",
+      endsWithInfo: true,
       secret,
       ttlMs,
       ...(deps.cancelGraceMs !== undefined ? { cancelGraceMs: deps.cancelGraceMs } : {}),

@@ -296,11 +296,15 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
   const checked = (): string | undefined => {
     const c = checkSteps(request.steps as never, intent);
     if (!c.ok) return `refused${c.step !== null ? ` (step ${c.step + 1} of ${request.steps.length})` : ""}: ${c.reason}. Nothing more was sent; read the request with ${read}`;
-    // A step sent once and put up again (a new generation, or ready again) is never sent twice.
-    const again = request.steps.find((s) => sent.has(s.stepId) && s.state === "ready" && payloadOf(s) !== undefined);
+    // A step sent once and put up again (a new generation, or ready again) is never sent twice. While the API says to
+    // wait it asks for nothing, so the request is read again instead.
+    const again = nextOf(request).kind === "wait" ? undefined : request.steps.find((s) => sent.has(s.stepId) && s.state === "ready" && payloadOf(s) !== undefined);
     if (again) return `refused: the API asks for step ${again.stepId} again after it was sent (transaction ${sent.get(again.stepId)}); not sent twice. Read the request with ${read}`;
     return undefined;
   };
+
+  /** Completed as the API reads it, with every step landed: one that is not is never passed over. */
+  const completed = () => request.state === "completed" && request.steps.every((s) => LANDED.includes(s.state));
 
   const verdictOf = (s: Step): Verdict => {
     const v = (s as { verification?: { alsoMoved?: { to: string; amountRaw: string }[] } }).verification;
@@ -313,7 +317,8 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
     chainId: leg.chainId,
     done,
     requestId: rid,
-    total: () => request.steps.length,
+    // Once the request is completed, what was sent is all of it.
+    total: () => (completed() ? done.length : request.steps.length),
     stopReason: () => stopReason,
     info: () => ({
       account: owner,
@@ -383,6 +388,8 @@ export async function startVaultCore(leg: VaultLeg, session: Session, deps: Vaul
         if (v.verified === "reverted" || v.verified === "mismatch") return stop(`step ${index + 1} (${description}) is ${v.verified}: ${v.detail}`, v);
         if (FINAL_STATES.includes(request.state)) {
           if (request.state !== "completed") return stop(`request ${rid} ended as ${request.state}; read it with ${read}`, v);
+          const open = request.steps.find((x) => !LANDED.includes(x.state));
+          if (open) return stop(`request ${rid} ended as completed, but the API reads its step ${open.stepId} as ${open.state}; read it with ${read}. Do not send it again`, v);
           delete entry.detail;
           Object.assign(entry, v);
           return { ok: true, kind: "finished", reply: { finished: true, verdict: v } };

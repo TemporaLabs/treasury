@@ -156,6 +156,16 @@ describe("the connect page's source", () => {
     }
   });
 
+  it("the plan view reads again, just before the send, that this is still the step to send", () => {
+    const send = sendBody(plan, "async (leg: LegView, _call: PlanCall, index: number, chainId: number)");
+    const last = send.slice(send.indexOf("eth_estimateGas"), send.indexOf('stage = "send"'));
+    expect(last).toMatch(/const left = await readInfo\(\);\n\s*if \(left === "gone"\) throw [^\n]*\n\s*if \(left\.current\?\.leg !== leg\.leg \|\| left\.current\.next !== index\) throw /);
+  });
+
+  it("the plan view asks for no further step of a leg that has finished", () => {
+    expect(plan).toMatch(/r = await sendCall\(leg, step\.calls\[i\]!, i, step\.chainId\);\n\s*if \(!r \|\| r\["stop"\] \|\| r\["finished"\]\) break;/);
+  });
+
   it("the confirm and plan views never say a step was not sent once the wallet was asked: it is 'not confirmed sent'", () => {
     for (const text of [main.slice(main.indexOf("function Confirm(")), plan]) {
       expect(text).toMatch(/stage = "send";\n\s*hash = \(await provider\.request\(\{ method: "eth_sendTransaction"/);
